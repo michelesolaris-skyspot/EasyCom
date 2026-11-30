@@ -1,0 +1,66 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "pairingCodes": {
+      ".read": false,
+      ".write": false
+    },
+    "userFamilies": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "families": {
+      "$familyId": {
+        "config": {
+          ".read": "auth != null && (root.child('families').child($familyId).child('masters').child(auth.uid).exists() || root.child('families').child($familyId).child('slaves').child(auth.uid).exists())",
+          ".write": false,
+          "geofences": {
+            ".write": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()"
+          }
+        },
+        "masterSecrets": {
+          ".read": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()",
+          ".write": false
+        },
+        "masters": {
+          ".read": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()",
+          ".write": false
+        },
+        "masterState": {
+          ".read": "auth != null && (root.child('families').child($familyId).child('masters').child(auth.uid).exists() || root.child('families').child($familyId).child('slaves').child(auth.uid).exists())",
+          "$masterUid": {
+            ".write": "auth != null && auth.uid === $masterUid && root.child('families').child($familyId).child('masters').child(auth.uid).exists()"
+          }
+        },
+        "slaves": {
+          ".read": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()",
+          "$slaveUid": {
+            "info": {
+              ".read": "auth != null && (auth.uid === $slaveUid || root.child('families').child($familyId).child('masters').child(auth.uid).exists())",
+              ".write": false
+            },
+            "state": {
+              ".read": "auth != null && (auth.uid === $slaveUid || root.child('families').child($familyId).child('masters').child(auth.uid).exists())",
+              ".write": "auth != null && auth.uid === $slaveUid && root.child('families').child($familyId).child('slaves').child(auth.uid).exists()"
+            },
+            "activeSession": {
+              ".read": "auth != null && (auth.uid === $slaveUid || root.child('families').child($familyId).child('masters').child(auth.uid).exists())",
+              ".write": false
+            }
+          }
+        },
+        "usage": {
+          ".read": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()",
+          ".write": false
+        },
+        "auditLog": {
+          ".read": "auth != null && root.child('families').child($familyId).child('masters').child(auth.uid).exists()",
+          ".write": false
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+# Android / Gradle
+android/local.properties
+android/app/google-services.json
+android/app/old_google-services.json
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Firebase / Node.js
+backend/functions/node_modules/
+backend/functions/lib/
+backend/.firebase/
+backend/firebase-debug*.log
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

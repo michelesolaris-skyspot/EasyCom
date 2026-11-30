@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">EasyCom</string>
+    <string name="sos_widget_label">EasyCom SOS Rapido</string>
+    <string name="sos_tile_label">SOS Genitore</string>
+</resources>
