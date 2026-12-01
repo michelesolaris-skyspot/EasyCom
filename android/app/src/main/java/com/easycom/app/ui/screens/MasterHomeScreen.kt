@@ -656,22 +656,33 @@ private fun MasterMapTab(
 
                 if (lkState.connected) {
                     val slaveName = effectiveSelectedSlave?.name ?: "Slave"
-                    Text(
-                        text = if (lkState.remoteAudioActive) {
-                            "AUDIO ATTIVO — Stai ascoltando $slaveName"
-                        } else {
-                            "Connesso — in attesa del microfono di $slaveName..."
-                        },
-                        color = if (lkState.remoteAudioActive) Color(0xFF1B5E20) else Color(0xFFE65100),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.bodySmall,
+                    val liveStatus = effectiveSelectedSlave?.state?.monitorStatus.orEmpty()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 if (lkState.remoteAudioActive) Color(0xFFE8F5E9) else Color(0xFFFFF3E0)
                             )
                             .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                    ) {
+                        Text(
+                            text = if (lkState.remoteAudioActive) {
+                                "AUDIO ATTIVO — Stai ascoltando $slaveName"
+                            } else {
+                                "Connesso — in attesa del microfono di $slaveName..."
+                            },
+                            color = if (lkState.remoteAudioActive) Color(0xFF1B5E20) else Color(0xFFE65100),
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (!lkState.remoteAudioActive) {
+                            Text(
+                                text = "Stato Slave: ${liveStatus.ifBlank { "in attesa risposta..." }}",
+                                color = Color(0xFFBF360C),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -753,6 +764,14 @@ private fun SlaveHealthBanner(slave: SlaveDevice) {
                         if (!state.gpsEnabled) " • GPS SPENTO!" else "",
                     style = MaterialTheme.typography.bodySmall
                 )
+                if (!state.appPermissionsOk || state.missingPermissions.isNotBlank()) {
+                    Text(
+                        text = "Permessi incompleti: ${state.missingPermissions.ifBlank { "controlla Help sullo Slave" }}",
+                        color = Color(0xFFD32F2F),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

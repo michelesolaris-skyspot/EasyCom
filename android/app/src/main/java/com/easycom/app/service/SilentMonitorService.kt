@@ -50,6 +50,7 @@ class SilentMonitorService : Service() {
         val cameraFacing = runCatching { CameraFacing.valueOf(cameraFacingStr) }
             .getOrDefault(CameraFacing.BACK)
         val familyId = intent?.getStringExtra(EXTRA_FAMILY_ID).orEmpty()
+        val slaveUid = intent?.getStringExtra(EXTRA_SLAVE_UID).orEmpty()
         val livekitUrl = intent?.getStringExtra(EXTRA_LIVEKIT_URL).orEmpty()
         val livekitToken = intent?.getStringExtra(EXTRA_LIVEKIT_TOKEN).orEmpty()
         val allowIncomingAudio = intent?.getBooleanExtra(EXTRA_ALLOW_INCOMING_AUDIO, false) ?: false
@@ -60,6 +61,7 @@ class SilentMonitorService : Service() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMic) {
+            SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "ERR: manca permesso Microfono")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -82,11 +84,18 @@ class SilentMonitorService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            SilentMonitorCoordinator.reportStatus(
+                this,
+                familyId,
+                slaveUid,
+                "ERR: FGS bloccato (${e.javaClass.simpleName})"
+            )
             if (!fromBridge && livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
                 SilentMonitorBridgeActivity.launch(
                     context = this,
                     familyId = familyId,
+                    slaveUid = slaveUid,
                     livekitUrl = livekitUrl,
                     livekitToken = livekitToken,
                     cameraEnabled = effectiveCamera,
@@ -98,10 +107,13 @@ class SilentMonitorService : Service() {
             return START_NOT_STICKY
         }
 
+        SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "FGS_OK -> connessione LiveKit...")
+
         if (livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
             scope.launch {
                 (application as EasyComApp).liveKitManager.connectSlaveMonitor(
                     familyId = familyId,
+                    slaveUid = slaveUid,
                     url = livekitUrl,
                     token = livekitToken,
                     enableCamera = effectiveCamera,
@@ -141,6 +153,7 @@ class SilentMonitorService : Service() {
         const val ACTION_UPDATE_TALKING = "com.easycom.app.action.UPDATE_TALKING"
 
         const val EXTRA_FAMILY_ID = "extra_family_id"
+        const val EXTRA_SLAVE_UID = "extra_slave_uid"
         const val EXTRA_LIVEKIT_URL = "extra_livekit_url"
         const val EXTRA_LIVEKIT_TOKEN = "extra_livekit_token"
         const val EXTRA_CAMERA_ENABLED = "extra_camera_enabled"
@@ -151,6 +164,7 @@ class SilentMonitorService : Service() {
         fun start(
             context: Context,
             familyId: String,
+            slaveUid: String = "",
             livekitUrl: String,
             livekitToken: String,
             cameraEnabled: Boolean,
@@ -167,6 +181,7 @@ class SilentMonitorService : Service() {
             val intent = Intent(context, SilentMonitorService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_FAMILY_ID, familyId)
+                putExtra(EXTRA_SLAVE_UID, slaveUid)
                 putExtra(EXTRA_LIVEKIT_URL, livekitUrl)
                 putExtra(EXTRA_LIVEKIT_TOKEN, livekitToken)
                 putExtra(EXTRA_CAMERA_ENABLED, cameraEnabled)

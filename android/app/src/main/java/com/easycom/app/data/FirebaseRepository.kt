@@ -270,7 +270,7 @@ class FirebaseRepository(
 
     suspend fun publishSlaveState(familyId: String, slaveUid: String, state: SlaveState) {
         if (familyId.isBlank() || slaveUid.isBlank()) return
-        db.getReference("families/$familyId/slaves/$slaveUid/state").setValue(
+        db.getReference("families/$familyId/slaves/$slaveUid/state").updateChildren(
             mapOf(
                 "lat" to state.lat,
                 "lon" to state.lon,
@@ -282,9 +282,19 @@ class FirebaseRepository(
                 "gpsEnabled" to state.gpsEnabled,
                 "networkType" to state.networkType,
                 "lastHeartbeat" to state.lastHeartbeat,
-                "appPermissionsOk" to state.appPermissionsOk
+                "appPermissionsOk" to state.appPermissionsOk,
+                "missingPermissions" to state.missingPermissions
             )
         ).await()
+    }
+
+    suspend fun updateSlaveMonitorStatus(familyId: String, slaveUid: String, status: String) {
+        if (familyId.isBlank() || slaveUid.isBlank()) return
+        runCatching {
+            db.getReference("families/$familyId/slaves/$slaveUid/state/monitorStatus")
+                .setValue(status)
+                .await()
+        }
     }
 
     suspend fun publishMasterState(familyId: String, masterUid: String, state: MasterState) {
@@ -544,7 +554,9 @@ class FirebaseRepository(
                 gpsEnabled = stateSnap.child("gpsEnabled").getValue(Boolean::class.java) ?: true,
                 networkType = stateSnap.child("networkType").getValue(String::class.java) ?: "UNKNOWN",
                 lastHeartbeat = stateSnap.child("lastHeartbeat").getValue(Long::class.java) ?: 0L,
-                appPermissionsOk = stateSnap.child("appPermissionsOk").getValue(Boolean::class.java) ?: false
+                appPermissionsOk = stateSnap.child("appPermissionsOk").getValue(Boolean::class.java) ?: false,
+                missingPermissions = stateSnap.child("missingPermissions").getValue(String::class.java).orEmpty(),
+                monitorStatus = stateSnap.child("monitorStatus").getValue(String::class.java).orEmpty()
             ),
             activeSession = ActiveSession(
                 type = runCatching { SessionType.valueOf(typeStr) }.getOrDefault(SessionType.NONE),
@@ -554,7 +566,9 @@ class FirebaseRepository(
                 startedAt = sessionSnap.child("startedAt").getValue(Long::class.java) ?: 0L,
                 masterTalking = sessionSnap.child("masterTalking").getValue(Boolean::class.java) ?: false,
                 cameraEnabled = sessionSnap.child("cameraEnabled").getValue(Boolean::class.java) ?: false,
-                cameraFacing = runCatching { CameraFacing.valueOf(facingStr) }.getOrDefault(CameraFacing.BACK)
+                cameraFacing = runCatching { CameraFacing.valueOf(facingStr) }.getOrDefault(CameraFacing.BACK),
+                slaveLivekitUrl = sessionSnap.child("slaveLivekitUrl").getValue(String::class.java).orEmpty(),
+                slaveLivekitToken = sessionSnap.child("slaveLivekitToken").getValue(String::class.java).orEmpty()
             )
         )
     }

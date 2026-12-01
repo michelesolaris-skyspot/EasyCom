@@ -44,6 +44,7 @@ object SosDispatcher {
             SilentMonitorService.start(
                 context = context,
                 familyId = familyId,
+                slaveUid = settings.slaveUid,
                 livekitUrl = onlineResult.livekitUrl,
                 livekitToken = onlineResult.livekitToken,
                 cameraEnabled = false,

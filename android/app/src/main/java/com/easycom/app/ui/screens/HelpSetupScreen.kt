@@ -271,11 +271,13 @@ fun HelpSetupScreen(
                         )
                     }
                     Text(
-                        text = "Con Family Link attivo, il Redmi blocca di default i file APK esterni. Quando devi installare o aggiornare EasyCom:\n" +
-                            "1. Apri l'app Family Link sul tuo Pixel 8 Pro.\n" +
-                            "2. Seleziona il dispositivo del bambino → Controlli dispositivo.\n" +
-                            "3. Attiva temporaneamente 'App da origini sconosciute'.\n" +
-                            "4. Installa l'APK sul Redmi e poi richiudi subito l'opzione per sicurezza.",
+                        text = "Con Family Link attivo, segui questi 2 passaggi dal tuo Pixel 8 Pro:\n" +
+                            "A) Per installare o aggiornare l'APK:\n" +
+                            "1. Apri Family Link → dispositivo del bambino → Controlli dispositivo.\n" +
+                            "2. Attiva temporaneamente 'App da origini sconosciute', installa l'APK sul Redmi e poi richiudi subito l'opzione.\n\n" +
+                            "B) Per non far sospendere EasyCom (obbligatorio):\n" +
+                            "1. Family Link → Limiti per le app → EasyCom → attiva 'Consentita' e scegli 'Tempo illimitato'.\n" +
+                            "2. In 'Pianificazioni' (Tempo senza schermo e Orario scolastico), verifica che in 'App consentite' sia attivo 'Le app senza limiti sono attivate'.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -308,7 +310,13 @@ fun HelpSetupScreen(
                                 }.getOrDefault(false)
                                 diagnosticResult = buildString {
                                     append("Permessi critici: ")
-                                    append(if (health.allCriticalForSlaveGranted) "OK (Tutti attivi)" else "INCOMPLETI")
+                                    if (health.allCriticalForSlaveGranted) {
+                                        append("OK (Tutti attivi)")
+                                    } else {
+                                        append("INCOMPLETI (Mancano: ")
+                                        append(health.missingCriticalSlaveLabels.joinToString(", "))
+                                        append(")")
+                                    }
                                     append("\nHardware GPS: ")
                                     append(if (health.gpsHardwareEnabled) "Acceso" else "SPENTO")
                                     append("\nConnessione Firebase/FCM: ")

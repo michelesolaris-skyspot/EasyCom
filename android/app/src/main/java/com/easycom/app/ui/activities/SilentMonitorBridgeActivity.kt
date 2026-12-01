@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.easycom.app.EasyComApp
 import com.easycom.app.R
 import com.easycom.app.service.NotificationChannels
+import com.easycom.app.service.SilentMonitorCoordinator
 import com.easycom.app.service.SilentMonitorService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -42,16 +43,20 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
         }
 
         val familyId = intent.getStringExtra(SilentMonitorService.EXTRA_FAMILY_ID).orEmpty()
+        val slaveUid = intent.getStringExtra(SilentMonitorService.EXTRA_SLAVE_UID).orEmpty()
         val livekitUrl = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_URL).orEmpty()
         val livekitToken = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_TOKEN).orEmpty()
         val cameraEnabled = intent.getBooleanExtra(SilentMonitorService.EXTRA_CAMERA_ENABLED, false)
         val cameraFacing = intent.getStringExtra(SilentMonitorService.EXTRA_CAMERA_FACING) ?: "BACK"
         val allowIncomingAudio = intent.getBooleanExtra(SilentMonitorService.EXTRA_ALLOW_INCOMING_AUDIO, false)
 
+        SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "BRIDGE_OPENED")
+
         if (livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
             SilentMonitorService.start(
                 context = this,
                 familyId = familyId,
+                slaveUid = slaveUid,
                 livekitUrl = livekitUrl,
                 livekitToken = livekitToken,
                 cameraEnabled = cameraEnabled,
@@ -79,6 +84,7 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
         fun launch(
             context: Context,
             familyId: String,
+            slaveUid: String = "",
             livekitUrl: String,
             livekitToken: String,
             cameraEnabled: Boolean,
@@ -88,6 +94,7 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
             val bridgeIntent = Intent(context, SilentMonitorBridgeActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 putExtra(SilentMonitorService.EXTRA_FAMILY_ID, familyId)
+                putExtra(SilentMonitorService.EXTRA_SLAVE_UID, slaveUid)
                 putExtra(SilentMonitorService.EXTRA_LIVEKIT_URL, livekitUrl)
                 putExtra(SilentMonitorService.EXTRA_LIVEKIT_TOKEN, livekitToken)
                 putExtra(SilentMonitorService.EXTRA_CAMERA_ENABLED, cameraEnabled)

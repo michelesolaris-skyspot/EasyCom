@@ -23,14 +23,19 @@ data class PermissionHealth(
     val gpsHardwareEnabled: Boolean
 ) {
     val allCriticalForSlaveGranted: Boolean
-        get() = fineLocation &&
-            backgroundLocation &&
-            recordAudio &&
-            notifications &&
-            dndPolicyAccess &&
-            fullScreenIntent &&
-            ignoreBatteryOptimization &&
-            sendSms
+        get() = missingCriticalSlaveLabels.isEmpty()
+
+    val missingCriticalSlaveLabels: List<String>
+        get() = buildList {
+            if (!fineLocation) add("GPS")
+            if (!backgroundLocation) add("GPS Sempre")
+            if (!recordAudio) add("Microfono")
+            if (!notifications) add("Notifiche")
+            if (!dndPolicyAccess) add("Non Disturbare")
+            if (!fullScreenIntent) add("Full-Screen")
+            if (!ignoreBatteryOptimization) add("Batteria")
+            if (!sendSms) add("SMS")
+        }
 
     val allCriticalForMasterGranted: Boolean
         get() = fineLocation &&

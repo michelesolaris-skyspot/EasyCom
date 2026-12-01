@@ -56,6 +56,7 @@ class LiveKitSessionManager(
 
     suspend fun connectSlaveMonitor(
         familyId: String,
+        slaveUid: String = "",
         url: String,
         token: String,
         enableCamera: Boolean,
@@ -110,8 +111,15 @@ class LiveKitSessionManager(
                 cameraEnabled = enableCamera,
                 speakerOn = allowIncomingAudio
             )
+            SilentMonitorCoordinator.reportStatus(context, familyId, slaveUid, "MIC_LIVE_OK")
         }.onFailure { err ->
             _uiState.value = LiveKitUiState(error = err.localizedMessage)
+            SilentMonitorCoordinator.reportStatus(
+                context,
+                familyId,
+                slaveUid,
+                "ERR LiveKit: ${err.localizedMessage ?: "connessione fallita"}"
+            )
         }
     }
 

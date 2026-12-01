@@ -133,8 +133,10 @@ class LocationTrackingService : Service() {
             )
 
             launch {
-                repo.observeSingleSlave(familyId, slaveUid).collectLatest { device ->
-                    currentSessionType = device.activeSession.type
+                var lastMasterTalking: Boolean? = null
+                repo.observeSingleSlave(familyId, slaveUid).collect { device ->
+                    val session = device.activeSession
+                    currentSessionType = session.type
                     currentMode = device.trackingMode
                     val desired = TrackingIntervalCalculator.computeIntervalMs(
                         currentMode,
@@ -144,6 +146,47 @@ class LocationTrackingService : Service() {
                     if (desired != currentIntervalMs) {
                         restartLocationUpdates(desired)
                     }
+
+                    // Canale 2 (RTDB live): attiva Ascolto / Video / Risveglio anche se FCM ritarda
+                    val now = System.currentTimeMillis()
+                    val ageMs = now - session.startedAt
+                    if ((session.type == SessionType.LISTEN_SILENT || session.type == SessionType.CAMERA_SILENT) &&
+                        session.slaveLivekitUrl.isNotBlank() &&
+                        session.slaveLivekitToken.isNotBlank() &&
+                        ageMs in 0..120_000L
+                    ) {
+                        SilentMonitorCoordinator.handleMonitorCommand(
+                            context = this@LocationTrackingService,
+                            familyId = familyId,
+                            slaveUid = slaveUid,
+                            roomId = session.roomId,
+                            livekitUrl = session.slaveLivekitUrl,
+                            livekitToken = session.slaveLivekitToken,
+                            cameraEnabled = session.cameraEnabled,
+                            cameraFacing = session.cameraFacing.name,
+                            masterTalking = session.masterTalking,
+                            source = "RTDB"
+                        )
+                    } else if (session.type == SessionType.WAKE && ageMs in 0..45_000L) {
+                        SilentMonitorCoordinator.handleWakeCommand(
+                            this@LocationTrackingService,
+                            session.startedAt
+                        )
+                    } else if (session.type == SessionType.NONE && SilentMonitorCoordinator.hasActiveMonitor()) {
+                        SilentMonitorCoordinator.handleStopCommand(
+                            this@LocationTrackingService,
+                            familyId,
+                            slaveUid
+                        )
+                    }
+
+                    if (lastMasterTalking != null && lastMasterTalking != session.masterTalking) {
+                        SilentMonitorService.updateTalking(
+                            this@LocationTrackingService,
+                            session.masterTalking
+                        )
+                    }
+                    lastMasterTalking = session.masterTalking
                 }
             }
 
@@ -227,7 +270,8 @@ class LocationTrackingService : Service() {
             gpsEnabled = gpsEnabled,
             networkType = readNetworkType(),
             lastHeartbeat = System.currentTimeMillis(),
-            appPermissionsOk = health.allCriticalForSlaveGranted
+            appPermissionsOk = health.allCriticalForSlaveGranted,
+            missingPermissions = health.missingCriticalSlaveLabels.joinToString(", ")
         )
 
         val isMoving = location.speed > 0.8f

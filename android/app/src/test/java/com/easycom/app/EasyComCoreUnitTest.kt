@@ -6,6 +6,7 @@ import com.easycom.app.data.SessionType
 import com.easycom.app.data.TrackingMode
 import com.easycom.app.service.SmsFallbackManager
 import com.easycom.app.service.TrackingIntervalCalculator
+import com.easycom.app.util.PermissionHealth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,5 +62,24 @@ class EasyComCoreUnitTest {
         )
         assertTrue(msg.contains("https://maps.google.com/?q=45.464211,9.190012"))
         assertTrue(msg.contains("27%"))
+    }
+
+    @Test
+    fun permissionHealth_reportsExactMissingSlaveLabels() {
+        val health = PermissionHealth(
+            fineLocation = true,
+            backgroundLocation = true,
+            activityRecognition = true,
+            recordAudio = false,
+            camera = true,
+            notifications = true,
+            dndPolicyAccess = true,
+            fullScreenIntent = false,
+            ignoreBatteryOptimization = true,
+            sendSms = true,
+            gpsHardwareEnabled = true
+        )
+        assertFalse(health.allCriticalForSlaveGranted)
+        assertEquals(listOf("Microfono", "Full-Screen"), health.missingCriticalSlaveLabels)
     }
 }

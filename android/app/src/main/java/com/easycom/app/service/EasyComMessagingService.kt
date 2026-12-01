@@ -3,14 +3,11 @@ package com.easycom.app.service
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.easycom.app.EasyComApp
 import com.easycom.app.R
 import com.easycom.app.data.TrackingMode
 import com.easycom.app.ui.activities.MasterSosActivity
-import com.easycom.app.ui.activities.SilentMonitorBridgeActivity
-import com.easycom.app.ui.activities.WakeAlarmActivity
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -36,9 +33,16 @@ class EasyComMessagingService : FirebaseMessagingService() {
         val command = data["command"] ?: return
 
         when (command) {
-            "WAKE" -> handleWakeCommand()
+            "WAKE" -> {
+                val ts = data["timestamp"]?.toLongOrNull() ?: System.currentTimeMillis()
+                SilentMonitorCoordinator.handleWakeCommand(this, ts)
+            }
             "LISTEN_SILENT", "CAMERA_SILENT" -> handleSilentMonitorCommand(data)
-            "STOP_SESSION" -> SilentMonitorService.stop(this)
+            "STOP_SESSION" -> {
+                val familyId = data["familyId"].orEmpty()
+                val slaveUid = data["slaveUid"].orEmpty()
+                SilentMonitorCoordinator.handleStopCommand(this, familyId, slaveUid)
+            }
             "SET_MASTER_TALKING" -> {
                 val talking = data["masterTalking"]?.toBoolean() ?: false
                 SilentMonitorService.updateTalking(this, talking)
@@ -65,81 +69,28 @@ class EasyComMessagingService : FirebaseMessagingService() {
         }
     }
 
-    private fun handleWakeCommand() {
-        val intent = Intent(this, WakeAlarmActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            this,
-            201,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(this, NotificationChannels.WAKE_ALARM_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_sos_tile)
-            .setContentTitle("Richiesta di contatto dal Genitore")
-            .setContentText("Tocca per rispondere subito")
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
-            .setAutoCancel(true)
-            .build()
-
-        getSystemService(NotificationManager::class.java)?.notify(2001, notification)
-        runCatching { startActivity(intent) }
-    }
-
-    /**
-     * Strategia Ibrida Silenziosa:
-     * - Schermo spento: FullScreenIntent silenzioso apre SilentMonitorBridgeActivity (0 suoni, 0 vibrazioni)
-     *   per ottenere lo stato foreground su Android 14/15 e avviare microfono/camera.
-     * - Schermo acceso: avvia direttamente SilentMonitorService senza coprire lo schermo del bambino.
-     */
     private fun handleSilentMonitorCommand(data: Map<String, String>) {
         val familyId = data["familyId"].orEmpty()
+        val slaveUid = data["slaveUid"].orEmpty()
+        val roomId = data["roomId"].orEmpty()
         val livekitUrl = data["livekitUrl"].orEmpty()
         val livekitToken = data["livekitToken"].orEmpty()
         val cameraEnabled = data["cameraEnabled"]?.toBoolean() ?: false
         val cameraFacing = data["cameraFacing"] ?: "BACK"
         val masterTalking = data["masterTalking"]?.toBoolean() ?: false
 
-        val pm = getSystemService(PowerManager::class.java)
-        val isScreenOn = pm?.isInteractive ?: false
-
-        if (isScreenOn) {
-            val startedDirectly = SilentMonitorService.start(
-                context = this,
-                familyId = familyId,
-                livekitUrl = livekitUrl,
-                livekitToken = livekitToken,
-                cameraEnabled = cameraEnabled,
-                cameraFacing = cameraFacing,
-                allowIncomingAudio = masterTalking,
-                fromBridge = false
-            )
-            if (!startedDirectly) {
-                SilentMonitorBridgeActivity.launch(
-                    context = this,
-                    familyId = familyId,
-                    livekitUrl = livekitUrl,
-                    livekitToken = livekitToken,
-                    cameraEnabled = cameraEnabled,
-                    cameraFacing = cameraFacing,
-                    allowIncomingAudio = masterTalking
-                )
-            }
-        } else {
-            SilentMonitorBridgeActivity.launch(
-                context = this,
-                familyId = familyId,
-                livekitUrl = livekitUrl,
-                livekitToken = livekitToken,
-                cameraEnabled = cameraEnabled,
-                cameraFacing = cameraFacing,
-                allowIncomingAudio = masterTalking
-            )
-        }
+        SilentMonitorCoordinator.handleMonitorCommand(
+            context = this,
+            familyId = familyId,
+            slaveUid = slaveUid,
+            roomId = roomId,
+            livekitUrl = livekitUrl,
+            livekitToken = livekitToken,
+            cameraEnabled = cameraEnabled,
+            cameraFacing = cameraFacing,
+            masterTalking = masterTalking,
+            source = "FCM"
+        )
     }
 
     private fun handleMasterSos(data: Map<String, String>) {

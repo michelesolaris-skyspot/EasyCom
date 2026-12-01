@@ -94,12 +94,11 @@
 
 EasyCom is designed to stay **100% compatible with Google Family Link** (it does **not** use *Device Owner* mode and does **not** require USB Debugging to stay enabled).
 
-Because Family Link blocks sideloaded APKs by default on a supervised child's phone:
-1. On the parent's phone (Master), open the **Google Family Link** app.
-2. Select the child's device (e.g., Redmi Note 15) → **Device controls** (*Controlli dispositivo*).
-3. Temporarily turn **ON** **Apps from unknown sources** (*App da origini sconosciute*).
-4. Install (or update) `app-debug.apk` on the child's phone.
-5. Immediately turn **OFF** **Apps from unknown sources** in Family Link once installation finishes.
+Because Family Link blocks sideloaded APKs and suspends regular apps during Downtime / School Time:
+1. **Install / Update APK:** on the parent's phone (Master), open **Google Family Link** → select the child's device → **Device controls** (*Controlli dispositivo*) → temporarily turn **ON** **Apps from unknown sources** (*App da origini sconosciute*), install `app-debug.apk` on the child's phone, then turn it **OFF** again.
+2. **Prevent Family Link from suspending EasyCom (Mandatory):**
+   - Open **Google Family Link** → **App limits** (*Limiti per le app*) → tap **EasyCom** → enable **Allowed** (*Consentita*) and select **Unlimited time** (*Tempo illimitato*).
+   - Under **Schedules** (*Pianificazioni*), open both **Downtime** (*Tempo senza schermo*) and **School time** (*Orario scolastico*) and verify **Allowed apps** (*App consentite*) has **Unlimited apps enabled** (*Le app senza limiti sono attivate*).
 
 ---
 
@@ -203,12 +202,11 @@ Because Family Link blocks sideloaded APKs by default on a supervised child's ph
 
 EasyCom è progettata per convivere perfettamente con **Google Family Link** (**non** usa la modalità *Device Owner* e **non** richiede di lasciare attivo il Debug USB).
 
-Poiché Family Link blocca di default i file APK esterni sul telefono del minore:
-1. Sul **telefono del genitore (Master)** apri l'app **Google Family Link**.
-2. Seleziona il telefono del bambino (es. Redmi Note 15) → **Controlli dispositivo**.
-3. Attiva temporaneamente **App da origini sconosciute**.
-4. Installa (o aggiorna) `app-debug.apk` sul telefono del bambino.
-5. Appena finita l'installazione, torna su Family Link e **disattiva subito** **App da origini sconosciute** per mantenere il telefono protetto.
+Poiché Family Link blocca di default gli APK esterni e sospende le app normali durante Riposo / Orario scolastico:
+1. **Installazione / Aggiornamento APK:** sul telefono del genitore (Master) apri **Google Family Link** → seleziona il telefono del bambino → **Controlli dispositivo** → attiva temporaneamente **App da origini sconosciute**, installa `app-debug.apk` sul telefono del bambino e poi disattivalo subito.
+2. **Evitare che Family Link sospenda EasyCom (Obbligatorio):**
+   - Apri **Google Family Link** → **Limiti per le app** → tocca **EasyCom** → attiva **Consentita** e scegli **Tempo illimitato**.
+   - In **Pianificazioni**, entra sia in **Tempo senza schermo** sia in **Orario scolastico** e verifica che alla voce **App consentite** sia attivo **Le app senza limiti sono attivate**.
 
 ---
 

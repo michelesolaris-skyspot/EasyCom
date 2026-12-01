@@ -560,6 +560,8 @@ export const sendCommand = onCall(LIVEKIT_CALLABLE_OPTIONS, async (request) => {
       masterTalking,
       cameraEnabled: cameraEnabled || command === "CAMERA_SILENT",
       cameraFacing,
+      slaveLivekitUrl: slaveLivekit?.url ?? "",
+      slaveLivekitToken: slaveLivekit?.token ?? "",
     });
   } else if (command === "STOP_SESSION") {
     roomId = "";
@@ -572,6 +574,8 @@ export const sendCommand = onCall(LIVEKIT_CALLABLE_OPTIONS, async (request) => {
       masterTalking: false,
       cameraEnabled: false,
       cameraFacing: "BACK",
+      slaveLivekitUrl: "",
+      slaveLivekitToken: "",
     });
   } else if (command === "SET_MASTER_TALKING") {
     await sessionRef.child("masterTalking").set(masterTalking);

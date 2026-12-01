@@ -35,7 +35,9 @@ data class SlaveState(
     val gpsEnabled: Boolean = true,
     val networkType: String = "UNKNOWN",
     val lastHeartbeat: Long = 0L,
-    val appPermissionsOk: Boolean = false
+    val appPermissionsOk: Boolean = false,
+    val missingPermissions: String = "",
+    val monitorStatus: String = ""
 ) {
     val hasValidLocation: Boolean
         get() = locationTimestamp > 0L && (lat != 0.0 || lon != 0.0)
@@ -87,7 +89,9 @@ data class ActiveSession(
     val startedAt: Long = 0L,
     val masterTalking: Boolean = false,
     val cameraEnabled: Boolean = false,
-    val cameraFacing: CameraFacing = CameraFacing.BACK
+    val cameraFacing: CameraFacing = CameraFacing.BACK,
+    val slaveLivekitUrl: String = "",
+    val slaveLivekitToken: String = ""
 )
 
 data class AuditEvent(
