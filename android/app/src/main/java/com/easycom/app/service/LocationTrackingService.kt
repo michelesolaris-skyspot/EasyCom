@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.easycom.app.EasyComApp
 import com.easycom.app.R
 import com.easycom.app.data.AppRole
+import com.easycom.app.data.CameraFacing
 import com.easycom.app.data.GeofenceZone
 import com.easycom.app.data.SessionType
 import com.easycom.app.data.SlaveState
@@ -73,30 +74,60 @@ class LocationTrackingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         fusedClient = LocationServices.getFusedLocationProviderClient(this)
         geofencingClient = LocationServices.getGeofencingClient(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!hasLocationPermission(this)) {
+            isMicrophoneFgsActive = false
             stopSelf()
             return START_NOT_STICKY
         }
 
         val notification = buildNotification()
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMicPermission(this)) {
+            val micStarted = try {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                )
+                true
+            } catch (_: Exception) {
+                false
+            }
+            isMicrophoneFgsActive = micStarted
+            if (!micStarted) {
+                try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                    )
+                } catch (_: Exception) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
+                isMicrophoneFgsActive = Build.VERSION.SDK_INT < Build.VERSION_CODES.R && hasMicPermission(this)
+            } catch (_: Exception) {
+                isMicrophoneFgsActive = false
+                stopSelf()
+                return START_NOT_STICKY
             }
-        } catch (_: SecurityException) {
-            stopSelf()
-            return START_NOT_STICKY
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+            isMicrophoneFgsActive = hasMicPermission(this)
         }
 
         startObservingAndTracking()
@@ -181,10 +212,8 @@ class LocationTrackingService : Service() {
                     }
 
                     if (lastMasterTalking != null && lastMasterTalking != session.masterTalking) {
-                        SilentMonitorService.updateTalking(
-                            this@LocationTrackingService,
-                            session.masterTalking
-                        )
+                        (application as EasyComApp).liveKitManager
+                            .setSlaveAllowIncomingAudio(session.masterTalking)
                     }
                     lastMasterTalking = session.masterTalking
                 }
@@ -405,6 +434,9 @@ class LocationTrackingService : Service() {
     }
 
     override fun onDestroy() {
+        stopAudioMonitor()
+        isMicrophoneFgsActive = false
+        activeInstance = null
         runCatching { fusedClient.removeLocationUpdates(locationCallback) }
         scope.cancel()
         super.onDestroy()
@@ -414,6 +446,53 @@ class LocationTrackingService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1001
+
+        @Volatile
+        var isMicrophoneFgsActive: Boolean = false
+            private set
+
+        @Volatile
+        private var activeInstance: LocationTrackingService? = null
+
+        fun hasMicPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun startAudioMonitorIfReady(
+            familyId: String,
+            slaveUid: String,
+            livekitUrl: String,
+            livekitToken: String,
+            allowIncomingAudio: Boolean,
+            onHardwareSilence: () -> Unit
+        ): Boolean {
+            val service = activeInstance ?: return false
+            if (!isMicrophoneFgsActive) return false
+            val app = service.application as EasyComApp
+            service.scope.launch {
+                app.liveKitManager.connectSlaveMonitor(
+                    familyId = familyId,
+                    slaveUid = slaveUid,
+                    url = livekitUrl,
+                    token = livekitToken,
+                    enableCamera = false,
+                    cameraFacing = CameraFacing.BACK,
+                    allowIncomingAudio = allowIncomingAudio,
+                    owner = LiveKitSessionManager.SessionOwner.LOCATION_SERVICE,
+                    onHardwareSilence = onHardwareSilence
+                )
+            }
+            return true
+        }
+
+        fun stopAudioMonitor() {
+            val service = activeInstance ?: return
+            val app = service.application as EasyComApp
+            app.liveKitManager.disconnectIfOwnedBy(LiveKitSessionManager.SessionOwner.LOCATION_SERVICE)
+        }
 
         fun hasLocationPermission(context: Context): Boolean {
             val fine = ContextCompat.checkSelfPermission(

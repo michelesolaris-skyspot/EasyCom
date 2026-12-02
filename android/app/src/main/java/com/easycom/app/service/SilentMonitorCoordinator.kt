@@ -14,6 +14,7 @@ import com.easycom.app.EasyComApp
 import com.easycom.app.R
 import com.easycom.app.ui.activities.SilentMonitorBridgeActivity
 import com.easycom.app.ui.activities.WakeAlarmActivity
+import com.easycom.app.util.OverlayAnchorHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,13 +76,70 @@ object SilentMonitorCoordinator {
         val isScreenOn = pm?.isInteractive ?: false
         val canOverlay = Settings.canDrawOverlays(context)
 
-        // Mantieni sveglia la CPU per 8s affinché BridgeActivity/FGS possano completare l'avvio a schermo spento
+        // Mantieni sveglia la CPU per 8s affinché Mic-FGS/Overlay/Bridge completino l'avvio
         runCatching {
             pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyCom:MonitorWake")
                 ?.acquire(8_000L)
         }
 
-        if (canOverlay || isScreenOn) {
+        // Tier 1: solo microfono e LocationTrackingService ha già il permesso MICROPHONE FGS attivo in foreground
+        if (!cameraEnabled && LocationTrackingService.isMicrophoneFgsActive) {
+            reportStatus(context, familyId, slaveUid, "$source: avvio diretto via Mic-FGS...")
+            val started = LocationTrackingService.startAudioMonitorIfReady(
+                familyId = familyId,
+                slaveUid = slaveUid,
+                livekitUrl = livekitUrl,
+                livekitToken = livekitToken,
+                allowIncomingAudio = masterTalking,
+                onHardwareSilence = {
+                    SilentMonitorBridgeActivity.launch(
+                        context = context,
+                        familyId = familyId,
+                        slaveUid = slaveUid,
+                        livekitUrl = livekitUrl,
+                        livekitToken = livekitToken,
+                        cameraEnabled = false,
+                        cameraFacing = cameraFacing,
+                        allowIncomingAudio = masterTalking
+                    )
+                }
+            )
+            if (started) return
+        }
+
+        // Tier 2A: finestra Overlay 1x1 visibile per soddisfare il controllo Android 15 prima di startForeground
+        if (canOverlay) {
+            reportStatus(context, familyId, slaveUid, "$source: ancoraggio Overlay -> avvio FGS...")
+            OverlayAnchorHelper.attachAndRun(context) {
+                val started = SilentMonitorService.start(
+                    context = context,
+                    familyId = familyId,
+                    slaveUid = slaveUid,
+                    livekitUrl = livekitUrl,
+                    livekitToken = livekitToken,
+                    cameraEnabled = cameraEnabled,
+                    cameraFacing = cameraFacing,
+                    allowIncomingAudio = masterTalking,
+                    fromBridge = false
+                )
+                if (!started) {
+                    SilentMonitorBridgeActivity.launch(
+                        context = context,
+                        familyId = familyId,
+                        slaveUid = slaveUid,
+                        livekitUrl = livekitUrl,
+                        livekitToken = livekitToken,
+                        cameraEnabled = cameraEnabled,
+                        cameraFacing = cameraFacing,
+                        allowIncomingAudio = masterTalking
+                    )
+                }
+            }
+            return
+        }
+
+        // Tier 2B: schermo acceso senza overlay o fallback completo tramite BridgeActivity
+        if (isScreenOn) {
             val startedDirectly = SilentMonitorService.start(
                 context = context,
                 familyId = familyId,
@@ -106,6 +164,7 @@ object SilentMonitorCoordinator {
                 )
             }
         } else {
+            reportStatus(context, familyId, slaveUid, "$source: avvio Bridge screen-off...")
             SilentMonitorBridgeActivity.launch(
                 context = context,
                 familyId = familyId,
@@ -122,7 +181,11 @@ object SilentMonitorCoordinator {
     @Synchronized
     fun handleStopCommand(context: Context, familyId: String, slaveUid: String) {
         lastHandledRoomId = ""
+        LocationTrackingService.stopAudioMonitor()
         SilentMonitorService.stop(context)
+        SilentMonitorBridgeActivity.finishIfOpen()
+        OverlayAnchorHelper.detach(context)
+        (context.applicationContext as? EasyComApp)?.liveKitManager?.disconnect()
         reportStatus(context, familyId, slaveUid, "STOPPED")
     }
 

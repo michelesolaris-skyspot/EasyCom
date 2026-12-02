@@ -52,6 +52,7 @@ import com.easycom.app.data.EasyComSettings
 import com.easycom.app.service.LocationTrackingService
 import com.easycom.app.util.HyperOsIntentHelper
 import com.easycom.app.util.PermissionHealthChecker
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -312,6 +313,7 @@ fun HelpSetupScreen(
                             health = PermissionHealthChecker.check(context)
                             LocationTrackingService.start(context)
                             scope.launch {
+                                delay(300L)
                                 val fcmOk = runCatching {
                                     app.repository.registerFcmToken(settings.familyId, AppRole.SLAVE)
                                     true
@@ -327,6 +329,14 @@ fun HelpSetupScreen(
                                     }
                                     append("\nHardware GPS: ")
                                     append(if (health.gpsHardwareEnabled) "Acceso" else "SPENTO")
+                                    append("\nMicrofono Screen-Off (Mic-FGS): ")
+                                    append(
+                                        if (LocationTrackingService.isMicrophoneFgsActive) {
+                                            "PRONTO (attivo)"
+                                        } else {
+                                            "Modalità Bridge"
+                                        }
+                                    )
                                     append("\nConnessione Firebase/FCM: ")
                                     append(if (fcmOk) "OK" else "Errore rete o google-services.json")
                                 }

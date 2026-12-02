@@ -15,6 +15,7 @@ import com.easycom.app.EasyComApp
 import com.easycom.app.R
 import com.easycom.app.data.CameraFacing
 import com.easycom.app.ui.activities.SilentMonitorBridgeActivity
+import com.easycom.app.util.OverlayAnchorHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,11 +30,15 @@ import kotlinx.coroutines.launch
 class SilentMonitorService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var foregroundActive = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START
         if (action == ACTION_STOP) {
-            (application as EasyComApp).liveKitManager.disconnect()
+            foregroundActive = false
+            isRunningForeground = false
+            (application as EasyComApp).liveKitManager
+                .disconnectIfOwnedBy(LiveKitSessionManager.SessionOwner.SILENT_SERVICE)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -61,6 +66,8 @@ class SilentMonitorService : Service() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMic) {
+            foregroundActive = false
+            isRunningForeground = false
             SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "ERR: manca permesso Microfono")
             stopSelf()
             return START_NOT_STICKY
@@ -84,12 +91,18 @@ class SilentMonitorService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundActive = true
+            isRunningForeground = true
+            OverlayAnchorHelper.detach(this)
         } catch (e: Exception) {
+            foregroundActive = false
+            isRunningForeground = false
+            val reason = e.message?.take(70) ?: "negato"
             SilentMonitorCoordinator.reportStatus(
                 this,
                 familyId,
                 slaveUid,
-                "ERR: FGS bloccato (${e.javaClass.simpleName})"
+                "ERR: FGS bloccato (${e.javaClass.simpleName}: $reason)"
             )
             if (!fromBridge && livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
                 SilentMonitorBridgeActivity.launch(
@@ -118,7 +131,22 @@ class SilentMonitorService : Service() {
                     token = livekitToken,
                     enableCamera = effectiveCamera,
                     cameraFacing = cameraFacing,
-                    allowIncomingAudio = allowIncomingAudio
+                    allowIncomingAudio = allowIncomingAudio,
+                    owner = LiveKitSessionManager.SessionOwner.SILENT_SERVICE,
+                    onHardwareSilence = {
+                        if (!fromBridge) {
+                            SilentMonitorBridgeActivity.launch(
+                                context = this@SilentMonitorService,
+                                familyId = familyId,
+                                slaveUid = slaveUid,
+                                livekitUrl = livekitUrl,
+                                livekitToken = livekitToken,
+                                cameraEnabled = effectiveCamera,
+                                cameraFacing = cameraFacing.name,
+                                allowIncomingAudio = allowIncomingAudio
+                            )
+                        }
+                    }
                 )
             }
         }
@@ -139,7 +167,12 @@ class SilentMonitorService : Service() {
     }
 
     override fun onDestroy() {
-        (application as EasyComApp).liveKitManager.disconnect()
+        isRunningForeground = false
+        if (foregroundActive) {
+            foregroundActive = false
+            (application as EasyComApp).liveKitManager
+                .disconnectIfOwnedBy(LiveKitSessionManager.SessionOwner.SILENT_SERVICE)
+        }
         scope.cancel()
         super.onDestroy()
     }
@@ -148,6 +181,10 @@ class SilentMonitorService : Service() {
 
     companion object {
         private const val NOTIFICATION_ID = 1002
+
+        @Volatile
+        var isRunningForeground: Boolean = false
+            private set
         const val ACTION_START = "com.easycom.app.action.SILENT_START"
         const val ACTION_STOP = "com.easycom.app.action.SILENT_STOP"
         const val ACTION_UPDATE_TALKING = "com.easycom.app.action.UPDATE_TALKING"

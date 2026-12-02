@@ -45,7 +45,7 @@ class EasyComMessagingService : FirebaseMessagingService() {
             }
             "SET_MASTER_TALKING" -> {
                 val talking = data["masterTalking"]?.toBoolean() ?: false
-                SilentMonitorService.updateTalking(this, talking)
+                (applicationContext as? EasyComApp)?.liveKitManager?.setSlaveAllowIncomingAudio(talking)
             }
             "SET_TRACKING_MODE" -> {
                 val modeStr = data["trackingMode"] ?: "ADAPTIVE"

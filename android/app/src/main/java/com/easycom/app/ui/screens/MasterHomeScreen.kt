@@ -819,10 +819,25 @@ private fun MasterMapTab(
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall
                         )
-                        if (!lkState.remoteAudioActive) {
+                        if (lkState.remoteAudioActive && lkState.masterCallVolumeZero) {
+                            Text(
+                                text = "Volume chiamata a 0 — alza il volume del telefono con i tasti laterali!",
+                                color = Color(0xFFE65100),
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        if (!lkState.remoteAudioActive ||
+                            liveStatus.startsWith("ERR") ||
+                            liveStatus.startsWith("ATTENZIONE")
+                        ) {
                             Text(
                                 text = "Stato Slave: ${liveStatus.ifBlank { "in attesa risposta..." }}",
-                                color = Color(0xFFBF360C),
+                                color = if (liveStatus.startsWith("ERR") || liveStatus.startsWith("ATTENZIONE")) {
+                                    Color(0xFFC62828)
+                                } else {
+                                    Color(0xFFBF360C)
+                                },
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }

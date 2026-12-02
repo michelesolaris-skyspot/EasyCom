@@ -13,23 +13,28 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.lifecycleScope
 import com.easycom.app.EasyComApp
 import com.easycom.app.R
+import com.easycom.app.data.CameraFacing
+import com.easycom.app.service.LiveKitSessionManager
 import com.easycom.app.service.NotificationChannels
 import com.easycom.app.service.SilentMonitorCoordinator
 import com.easycom.app.service.SilentMonitorService
+import com.easycom.app.util.OverlayAnchorHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.lang.ref.WeakReference
 
 /**
- * Ponte silenzioso per la Strategia Ibrida quando lo schermo del Redmi è spento
- * o quando Android 14/15 blocca l'avvio del microfono dal background.
- * Non emette alcun suono o vibrazione: porta l'app in foreground finché LiveKit
- * non ha connesso la stanza e aperto il microfono, poi si chiude subito.
+ * Ponte silenzioso multi-livello per Android 14/15 e HyperOS:
+ * 1) Porta l'app in primo piano con focus/luminosità minima (0.01f).
+ * 2) Tenta l'avvio di SilentMonitorService con retry (per dare tempo a Activity/WindowManager).
+ * 3) Se HyperOS/Android nega ancora lo startForeground(MICROPHONE), avvia LiveKit direttamente
+ *    dentro l'Activity in foreground (Tier 3) finché la sessione non viene chiusa dal Master.
  */
 class SilentMonitorBridgeActivity : ComponentActivity() {
 
-    private var startedService = false
+    private var startedFlow = false
     private var familyId: String = ""
     private var slaveUid: String = ""
     private var livekitUrl: String = ""
@@ -40,8 +45,12 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeInstance = WeakReference(this)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+            screenBrightness = 0.01f
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -63,24 +72,38 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
 
         SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "BRIDGE_OPENED")
         getSystemService(NotificationManager::class.java)?.cancel(BRIDGE_NOTIFICATION_ID)
-
-        val liveKitManager = (application as EasyComApp).liveKitManager
-        lifecycleScope.launch {
-            withTimeoutOrNull(8_000L) {
-                liveKitManager.uiState.first { (it.connected && it.micEnabled) || it.error != null }
-            }
-            delay(300L)
-            finish()
-        }
     }
 
     override fun onResume() {
         super.onResume()
-        if (!startedService && livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
-            startedService = true
-            SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "BRIDGE: onResume -> avvio FGS")
+        lifecycleScope.launch {
+            delay(700L)
+            triggerBridgeStart()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            triggerBridgeStart()
+        }
+    }
+
+    private fun triggerBridgeStart() {
+        if (startedFlow || livekitUrl.isBlank() || livekitToken.isBlank()) return
+        startedFlow = true
+
+        val liveKitManager = (application as EasyComApp).liveKitManager
+        lifecycleScope.launch {
+            SilentMonitorCoordinator.reportStatus(
+                this@SilentMonitorBridgeActivity,
+                familyId,
+                slaveUid,
+                "BRIDGE: finestra visibile -> avvio FGS"
+            )
+
             SilentMonitorService.start(
-                context = this,
+                context = this@SilentMonitorBridgeActivity,
                 familyId = familyId,
                 slaveUid = slaveUid,
                 livekitUrl = livekitUrl,
@@ -90,11 +113,85 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
                 allowIncomingAudio = allowIncomingAudio,
                 fromBridge = true
             )
+            delay(500L)
+
+            if (!SilentMonitorService.isRunningForeground) {
+                SilentMonitorService.start(
+                    context = this@SilentMonitorBridgeActivity,
+                    familyId = familyId,
+                    slaveUid = slaveUid,
+                    livekitUrl = livekitUrl,
+                    livekitToken = livekitToken,
+                    cameraEnabled = cameraEnabled,
+                    cameraFacing = cameraFacing,
+                    allowIncomingAudio = allowIncomingAudio,
+                    fromBridge = true
+                )
+                delay(500L)
+            }
+
+            if (SilentMonitorService.isRunningForeground) {
+                withTimeoutOrNull(6_000L) {
+                    liveKitManager.uiState.first { (it.connected && it.micEnabled) || it.error != null }
+                }
+                delay(300L)
+                finish()
+                return@launch
+            }
+
+            // Tier 3 Fallback: FGS bloccato anche in primo piano -> collega microfono direttamente dall'Activity
+            SilentMonitorCoordinator.reportStatus(
+                this@SilentMonitorBridgeActivity,
+                familyId,
+                slaveUid,
+                "BRIDGE: FGS negato -> avvio diretto in Activity..."
+            )
+            val facing = runCatching { CameraFacing.valueOf(cameraFacing) }.getOrDefault(CameraFacing.BACK)
+            liveKitManager.connectSlaveMonitor(
+                familyId = familyId,
+                slaveUid = slaveUid,
+                url = livekitUrl,
+                token = livekitToken,
+                enableCamera = cameraEnabled,
+                cameraFacing = facing,
+                allowIncomingAudio = allowIncomingAudio,
+                owner = LiveKitSessionManager.SessionOwner.BRIDGE_ACTIVITY
+            )
+            // Mantieni aperta l'Activity finché la sessione è gestita da BRIDGE_ACTIVITY
+            liveKitManager.uiState.first {
+                !it.connected && liveKitManager.currentOwner != LiveKitSessionManager.SessionOwner.BRIDGE_ACTIVITY
+            }
+            if (!isFinishing) {
+                finish()
+            }
         }
+    }
+
+    override fun onDestroy() {
+        if (activeInstance?.get() === this) {
+            activeInstance = null
+        }
+        OverlayAnchorHelper.detach(this)
+        (application as EasyComApp).liveKitManager
+            .disconnectIfOwnedBy(LiveKitSessionManager.SessionOwner.BRIDGE_ACTIVITY)
+        super.onDestroy()
     }
 
     companion object {
         private const val BRIDGE_NOTIFICATION_ID = 2002
+
+        @Volatile
+        private var activeInstance: WeakReference<SilentMonitorBridgeActivity>? = null
+
+        fun finishIfOpen() {
+            activeInstance?.get()?.let { activity ->
+                activity.runOnUiThread {
+                    if (!activity.isFinishing) {
+                        activity.finish()
+                    }
+                }
+            }
+        }
 
         fun launch(
             context: Context,
