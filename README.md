@@ -76,8 +76,8 @@
 2. Open **EasyCom** and tap **SLAVE (Protetto)**.
 3. Enter the **6-digit pairing code** generated on the Master phone (no email or password is required on the Slave) and tap **ASSOCIA E CONFIGURA PERMESSI**.
 4. The app opens directly onto the **Help & Configurazione Redmi** screen (protected later by the Parent PIN):
-   - **Step 1 — Standard Android Permissions:** tap **Concedi Permessi Base**, then set Location to **Allow all the time** (*Consenti sempre*), enable **Do Not Disturb**, **Full-Screen Intent**, and **Ignore Battery Optimization**.
-     > **Android 13–15 Sideloading Tip:** If **Send SMS** or **Do Not Disturb** appears greyed out/blocked, open Android **Settings → Apps → Manage apps → EasyCom**, tap the top-right **`⋮` menu** (or scroll to the bottom), and select **Allow restricted settings** (*Consenti impostazioni con restrizioni*), then return and grant them.
+   - **Step 1 — Standard Android Permissions:** tap **Concedi Permessi Base**, then set Location to **Allow all the time** (*Consenti sempre*), and enable **Do Not Disturb**, **Full-Screen Intent**, **Display over other apps (*Mostra sopra altre app*)**, and **Ignore Battery Optimization**.
+     > **Android 13–15 Sideloading Tip:** If **Send SMS**, **Do Not Disturb**, or **Display over other apps** appears greyed out/blocked, open Android **Settings → Apps → Manage apps → EasyCom**, tap the top-right **`⋮` menu** (or scroll to the bottom), and select **Allow restricted settings** (*Consenti impostazioni con restrizioni*), then return and grant them.
    - **Step 2 — Xiaomi / Redmi (HyperOS) Mandatory Settings (Quick Links included in-app):**
      1. **Autostart (*Avvio automatico in background*):** enable EasyCom so it survives reboots and standby.
      2. **Battery saver (*Risparmio batteria*):** set explicitly to **No restrictions** (*Nessuna restrizione*).
@@ -184,8 +184,8 @@ Because Family Link blocks sideloaded APKs and suspends regular apps during Down
 2. Apri **EasyCom** e tocca **SLAVE (Protetto)**.
 3. Inserisci il **codice a 6 cifre** generato sul telefono Master (sullo Slave non servono email né password) e tocca **ASSOCIA E CONFIGURA PERMESSI**.
 4. L'app apre subito la schermata **Help & Configurazione Redmi** (protetta in seguito dal PIN Genitore):
-   - **Punto 1 — Permessi Android Standard:** tocca **Concedi Permessi Base**, poi imposta la Posizione su **Consenti sempre**, e attiva **Non Disturbare**, **Full-Screen** ed **Esclusione ottimizzazione batteria**.
-     > **Blocco Android 13–15 sugli APK esterni:** se **Invio SMS** o **Non Disturbare** risultano bloccati o grigiati, apri **Impostazioni del Redmi → App → Gestisci app → EasyCom**, tocca i **3 puntini `⋮` in alto a destra** (o scorri in fondo) → **Consenti impostazioni con restrizioni**, poi torna in EasyCom e concedili.
+   - **Punto 1 — Permessi Android Standard:** tocca **Concedi Permessi Base**, poi imposta la Posizione su **Consenti sempre**, e attiva **Non Disturbare**, **Full-Screen**, **Mostra sopra altre app (Sovrapposizione)** ed **Esclusione ottimizzazione batteria**.
+     > **Blocco Android 13–15 sugli APK esterni:** se **Invio SMS**, **Non Disturbare** o **Mostra sopra altre app** risultano bloccati o grigiati, apri **Impostazioni del Redmi → App → Gestisci app → EasyCom**, tocca i **3 puntini `⋮` in alto a destra** (o scorri in fondo) → **Consenti impostazioni con restrizioni**, poi torna in EasyCom e concedili.
    - **Punto 2 — Configurazione Obbligatoria Xiaomi / Redmi (HyperOS) con Link Rapidi integrati:**
      1. **Avvio automatico in background (Autostart):** abilita EasyCom.
      2. **Risparmio batteria:** imposta su **Nessuna restrizione**.

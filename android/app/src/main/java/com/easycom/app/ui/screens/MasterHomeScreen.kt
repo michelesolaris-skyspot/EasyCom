@@ -8,12 +8,17 @@ import android.os.Build
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +26,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -53,6 +60,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -79,13 +87,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import com.easycom.app.EasyComApp
 import com.easycom.app.data.AppRole
@@ -163,6 +178,10 @@ fun MasterHomeScreen(settings: EasyComSettings) {
     var cameraFacing by remember { mutableStateOf(CameraFacing.BACK) }
     var masterTalking by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var inFlightCommand by remember { mutableStateOf<String?>(null) }
+    var activeMediaMode by remember { mutableStateOf<String?>(null) }
+    var showWakeConfirmDialog by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     var pendingQuotaBlocked by remember { mutableStateOf<CommandResult.QuotaBlocked?>(null) }
     var pendingBlockedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -239,42 +258,48 @@ fun MasterHomeScreen(settings: EasyComSettings) {
             return
         }
         scope.launch {
+            inFlightCommand = command
             statusBanner = "Invio $command a ${target.name}..."
-            when (
-                val result = app.repository.sendCommand(
-                    familyId = settings.familyId,
-                    slaveUid = target.uid,
-                    command = command,
-                    cameraEnabled = cameraEnabled,
-                    cameraFacing = facing,
-                    masterTalking = talking,
-                    trackingMode = mode
-                )
-            ) {
-                is CommandResult.Success -> {
-                    statusBanner = "$command inviato a ${target.name}."
-                    if (connectMedia && result.livekitUrl.isNotBlank() && result.livekitToken.isNotBlank()) {
-                        app.liveKitManager.connectMasterMonitor(
-                            familyId = settings.familyId,
-                            url = result.livekitUrl,
-                            token = result.livekitToken,
-                            enableMicInitially = talking
-                        )
-                    } else if (command == "STOP_SESSION") {
-                        app.liveKitManager.disconnect()
-                        masterTalking = false
+            try {
+                when (
+                    val result = app.repository.sendCommand(
+                        familyId = settings.familyId,
+                        slaveUid = target.uid,
+                        command = command,
+                        cameraEnabled = cameraEnabled,
+                        cameraFacing = facing,
+                        masterTalking = talking,
+                        trackingMode = mode
+                    )
+                ) {
+                    is CommandResult.Success -> {
+                        statusBanner = "$command inviato a ${target.name}."
+                        if (connectMedia && result.livekitUrl.isNotBlank() && result.livekitToken.isNotBlank()) {
+                            app.liveKitManager.connectMasterMonitor(
+                                familyId = settings.familyId,
+                                url = result.livekitUrl,
+                                token = result.livekitToken,
+                                enableMicInitially = talking
+                            )
+                        } else if (command == "STOP_SESSION") {
+                            app.liveKitManager.disconnect()
+                            masterTalking = false
+                            activeMediaMode = null
+                        }
+                    }
+                    is CommandResult.QuotaBlocked -> {
+                        statusBanner = null
+                        pendingQuotaBlocked = result
+                        pendingBlockedAction = {
+                            executeCommand(command, cameraEnabled, facing, talking, mode, connectMedia)
+                        }
+                    }
+                    is CommandResult.Error -> {
+                        statusBanner = "Errore: ${result.message}"
                     }
                 }
-                is CommandResult.QuotaBlocked -> {
-                    statusBanner = null
-                    pendingQuotaBlocked = result
-                    pendingBlockedAction = {
-                        executeCommand(command, cameraEnabled, facing, talking, mode, connectMedia)
-                    }
-                }
-                is CommandResult.Error -> {
-                    statusBanner = "Errore: ${result.message}"
-                }
+            } finally {
+                inFlightCommand = null
             }
         }
     }
@@ -282,8 +307,41 @@ fun MasterHomeScreen(settings: EasyComSettings) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("EasyCom Master") },
+                title = {
+                    Text(
+                        text = "EasyCom Master",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 actions = {
+                    OutlinedButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showWakeConfirmDialog = true
+                        },
+                        enabled = effectiveSelectedSlave != null,
+                        border = BorderStroke(1.dp, Color(0xFFEF6C00)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = "Risveglio",
+                            tint = Color(0xFFEF6C00),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = "Risveglio",
+                            color = Color(0xFFE65100),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                     val badgeColor = when {
                         usageSnapshot.blockedAt90 -> Color(0xFFD32F2F)
                         usageSnapshot.maxPercentUsed >= 75.0 -> Color(0xFFEF6C00)
@@ -292,8 +350,9 @@ fun MasterHomeScreen(settings: EasyComSettings) {
                     Text(
                         text = "Quota ${usageSnapshot.maxPercentUsed}%",
                         color = badgeColor,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(end = 16.dp)
+                        modifier = Modifier.padding(end = 12.dp)
                     )
                 }
             )
@@ -352,14 +411,16 @@ fun MasterHomeScreen(settings: EasyComSettings) {
                     masterTalking = masterTalking,
                     cameraFacing = cameraFacing,
                     statusBanner = statusBanner,
+                    inFlightCommand = inFlightCommand,
+                    activeMediaMode = activeMediaMode,
                     onToggleLiveMode = {
                         liveModeActive = !liveModeActive
                         val nextMode = if (liveModeActive) TrackingMode.LIVE else TrackingMode.ADAPTIVE
                         executeCommand("SET_TRACKING_MODE", mode = nextMode)
                     },
-                    onWake = { executeCommand("WAKE") },
                     onListenSilent = {
                         masterTalking = false
+                        activeMediaMode = "AUDIO"
                         executeCommand(
                             command = "LISTEN_SILENT",
                             cameraEnabled = false,
@@ -369,6 +430,7 @@ fun MasterHomeScreen(settings: EasyComSettings) {
                     },
                     onCameraSilent = {
                         masterTalking = false
+                        activeMediaMode = "VIDEO"
                         executeCommand(
                             command = "CAMERA_SILENT",
                             cameraEnabled = true,
@@ -383,7 +445,7 @@ fun MasterHomeScreen(settings: EasyComSettings) {
                         } else {
                             CameraFacing.BACK
                         }
-                        if (lkState.connected) {
+                        if (lkState.connected && activeMediaMode == "VIDEO") {
                             executeCommand(
                                 command = "CAMERA_SILENT",
                                 cameraEnabled = true,
@@ -481,6 +543,44 @@ fun MasterHomeScreen(settings: EasyComSettings) {
             }
         )
     }
+
+    if (showWakeConfirmDialog && effectiveSelectedSlave != null) {
+        val targetName = effectiveSelectedSlave.name
+        AlertDialog(
+            onDismissRequest = { showWakeConfirmDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = Color(0xFFEF6C00)
+                )
+            },
+            title = { Text("Inviare allarme Risveglio?") },
+            text = {
+                Text(
+                    "Farà suonare forte il telefono di $targetName anche se è in Silenzioso o Non Disturbare.\n\n" +
+                        "Vuoi davvero attivare il Risveglio adesso?"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showWakeConfirmDialog = false
+                        executeCommand("WAKE")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF6C00))
+                ) {
+                    Text("Suona ora")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWakeConfirmDialog = false }) {
+                    Text("Annulla")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -497,8 +597,9 @@ private fun MasterMapTab(
     masterTalking: Boolean,
     cameraFacing: CameraFacing,
     statusBanner: String?,
+    inFlightCommand: String?,
+    activeMediaMode: String?,
     onToggleLiveMode: () -> Unit,
-    onWake: () -> Unit,
     onListenSilent: () -> Unit,
     onCameraSilent: () -> Unit,
     onToggleFacing: () -> Unit,
@@ -510,6 +611,8 @@ private fun MasterMapTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(2f)
+                    .background(MaterialTheme.colorScheme.background)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -530,46 +633,59 @@ private fun MasterMapTab(
             }
         }
 
-        if (effectiveSelectedSlave != null) {
-            SlaveHealthBanner(slave = effectiveSelectedSlave)
-        } else {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            if (effectiveSelectedSlave != null) {
+                SlaveHealthBanner(slave = effectiveSelectedSlave)
+            } else {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))
+                ) {
+                    Text(
+                        text = "Nessuno Slave associato: apri la scheda 'Famiglia' in basso per generare il codice per il Redmi.",
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            if (statusBanner != null) {
                 Text(
-                    text = "Nessuno Slave associato: apri la scheda 'Famiglia' in basso per generare il codice per il Redmi.",
-                    modifier = Modifier.padding(12.dp),
+                    text = statusBanner,
                     style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFE3F2FD))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
-        }
-
-        if (statusBanner != null) {
-            Text(
-                text = statusBanner,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFFE3F2FD))
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
         }
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .clipToBounds()
+                .zIndex(0f)
         ) {
             val visibleSlaves = if (showAllOnMap) slaves else listOfNotNull(effectiveSelectedSlave)
             OsmMapContainer(
                 slavesToShow = visibleSlaves,
                 geofences = geofences,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
             )
 
             val videoTrack = lkState.remoteVideoTrack
@@ -595,9 +711,19 @@ private fun MasterMapTab(
         }
 
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(2f),
             colors = CardDefaults.cardColors(containerColor = Color.White)
         ) {
+            val haptic = LocalHapticFeedback.current
+            val listenBusy = inFlightCommand == "LISTEN_SILENT" ||
+                (lkState.connected && activeMediaMode == "AUDIO" && !lkState.remoteAudioActive)
+            val listenActive = lkState.connected && lkState.remoteAudioActive && activeMediaMode == "AUDIO"
+            val videoBusy = inFlightCommand == "CAMERA_SILENT" ||
+                (lkState.connected && activeMediaMode == "VIDEO" && lkState.remoteVideoTrack == null)
+            val videoActive = lkState.connected && lkState.remoteVideoTrack != null
+
             Column(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -606,52 +732,69 @@ private fun MasterMapTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onWake,
+                    EasyComActionButton(
+                        label = if (liveModeActive) "Live 8s: ON" else "Live 8s: OFF",
+                        icon = Icons.Default.GpsFixed,
                         enabled = effectiveSelectedSlave != null,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF6C00))
-                    ) {
-                        Icon(Icons.Default.NotificationsActive, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Risveglio")
-                    }
-                    OutlinedButton(
+                        loading = inFlightCommand == "SET_TRACKING_MODE",
+                        outlined = !liveModeActive,
+                        containerColor = if (liveModeActive) Color(0xFF00897B) else Color.White,
+                        contentColor = if (liveModeActive) Color.White else Color(0xFF1565C0),
+                        borderColor = if (liveModeActive) Color(0xFF00695C) else Color(0xFF90CAF9),
                         onClick = onToggleLiveMode,
-                        enabled = effectiveSelectedSlave != null,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.GpsFixed, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text(if (liveModeActive) "Live 8s: ON" else "Live 8s: OFF")
-                    }
+                    )
+                    EasyComActionButton(
+                        label = if (cameraFacing == CameraFacing.BACK) "Cam: Post." else "Cam: Ant.",
+                        icon = Icons.Default.Cameraswitch,
+                        enabled = effectiveSelectedSlave != null,
+                        outlined = true,
+                        containerColor = Color(0xFFF3F6FA),
+                        contentColor = Color(0xFF1E293B),
+                        borderColor = Color(0xFFCBD5E1),
+                        onClick = onToggleFacing,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    EasyComActionButton(
+                        label = when {
+                            listenActive -> "Ascolto ON"
+                            listenBusy -> "Attendo mic..."
+                            else -> "Ascolta"
+                        },
+                        icon = Icons.Default.Mic,
+                        enabled = effectiveSelectedSlave != null,
+                        loading = listenBusy,
+                        containerColor = when {
+                            listenActive -> Color(0xFF2E7D32)
+                            listenBusy -> Color(0xFF0D47A1)
+                            else -> Color(0xFF1565C0)
+                        },
                         onClick = onListenSilent,
-                        enabled = effectiveSelectedSlave != null,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Mic, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Ascolta")
-                    }
-                    Button(
+                    )
+                    EasyComActionButton(
+                        label = when {
+                            videoActive -> "Video ON"
+                            videoBusy -> "Attendo cam..."
+                            else -> "Video Live"
+                        },
+                        icon = Icons.Default.Videocam,
+                        enabled = effectiveSelectedSlave != null,
+                        loading = videoBusy,
+                        containerColor = when {
+                            videoActive -> Color(0xFF2E7D32)
+                            videoBusy -> Color(0xFF0D47A1)
+                            else -> Color(0xFF1565C0)
+                        },
                         onClick = onCameraSilent,
-                        enabled = effectiveSelectedSlave != null,
                         modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Videocam, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Video (${if (cameraFacing == CameraFacing.BACK) "Post." else "Ant."})")
-                    }
-                    IconButton(onClick = onToggleFacing) {
-                        Icon(Icons.Default.Cameraswitch, contentDescription = "Cambia fotocamera")
-                    }
+                    )
                 }
 
                 if (lkState.connected) {
@@ -661,7 +804,8 @@ private fun MasterMapTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                if (lkState.remoteAudioActive) Color(0xFFE8F5E9) else Color(0xFFFFF3E0)
+                                if (lkState.remoteAudioActive) Color(0xFFE8F5E9) else Color(0xFFFFF3E0),
+                                shape = RoundedCornerShape(8.dp)
                             )
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
@@ -688,39 +832,140 @@ private fun MasterMapTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
+                        EasyComActionButton(
+                            label = if (masterTalking) "Parla: ON" else "Parla: OFF",
+                            icon = if (masterTalking) Icons.Default.RecordVoiceOver else Icons.Default.MicOff,
+                            enabled = true,
+                            loading = inFlightCommand == "SET_MASTER_TALKING",
+                            containerColor = if (masterTalking) Color(0xFF2E7D32) else Color(0xFF546E7A),
                             onClick = onToggleTalk,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (masterTalking) Color(0xFF2E7D32) else Color(0xFF546E7A)
-                            )
-                        ) {
-                            Icon(
-                                if (masterTalking) Icons.Default.RecordVoiceOver else Icons.Default.MicOff,
-                                null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.size(6.dp))
-                            Text(if (masterTalking) "Parla: ON" else "Parla: OFF")
-                        }
-                        OutlinedButton(
-                            onClick = { app.liveKitManager.setMasterSpeakerphone(!lkState.speakerOn) }
-                        ) {
-                            Icon(Icons.Default.SpeakerPhone, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text(if (lkState.speakerOn) "Vivavoce" else "Capsula")
-                        }
-                        Button(
+                            modifier = Modifier.weight(1.1f)
+                        )
+                        EasyComActionButton(
+                            label = if (lkState.speakerOn) "Vivavoce" else "Capsula",
+                            icon = Icons.Default.SpeakerPhone,
+                            enabled = true,
+                            outlined = !lkState.speakerOn,
+                            containerColor = if (lkState.speakerOn) Color(0xFF0277BD) else Color.White,
+                            contentColor = if (lkState.speakerOn) Color.White else Color(0xFF1565C0),
+                            borderColor = Color(0xFF90CAF9),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                app.liveKitManager.setMasterSpeakerphone(!lkState.speakerOn)
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        EasyComActionButton(
+                            label = "Chiudi",
+                            icon = Icons.Default.Stop,
+                            enabled = true,
+                            loading = inFlightCommand == "STOP_SESSION",
+                            containerColor = Color(0xFFD32F2F),
                             onClick = onStopSession,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F))
-                        ) {
-                            Icon(Icons.Default.Stop, null)
-                            Spacer(Modifier.size(4.dp))
-                            Text("Chiudi")
-                        }
+                            modifier = Modifier.weight(0.9f)
+                        )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EasyComActionButton(
+    label: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false,
+    outlined: Boolean = false,
+    containerColor: Color = Color(0xFF1565C0),
+    contentColor: Color = Color.White,
+    borderColor: Color = containerColor
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        label = "button_press_scale"
+    )
+    val effectiveContainer = if (isPressed) {
+        if (outlined) Color(0xFFE3F2FD) else containerColor.copy(alpha = 0.85f)
+    } else {
+        containerColor
+    }
+    val shape = RoundedCornerShape(14.dp)
+
+    val content: @Composable () -> Unit = {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = contentColor
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+
+    val scaledModifier = modifier
+        .height(44.dp)
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+
+    if (outlined) {
+        OutlinedButton(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+            enabled = enabled,
+            interactionSource = interactionSource,
+            shape = shape,
+            border = BorderStroke(1.5.dp, borderColor),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = effectiveContainer,
+                contentColor = contentColor
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = scaledModifier
+        ) {
+            content()
+        }
+    } else {
+        Button(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+            enabled = enabled,
+            interactionSource = interactionSource,
+            shape = shape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = effectiveContainer,
+                contentColor = contentColor
+            ),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = scaledModifier
+        ) {
+            content()
         }
     }
 }
@@ -801,6 +1046,7 @@ private fun OsmMapContainer(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            clipToOutline = true
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             controller.setZoom(16.0)

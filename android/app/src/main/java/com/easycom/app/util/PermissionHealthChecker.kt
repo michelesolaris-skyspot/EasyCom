@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 data class PermissionHealth(
@@ -18,6 +19,7 @@ data class PermissionHealth(
     val notifications: Boolean,
     val dndPolicyAccess: Boolean,
     val fullScreenIntent: Boolean,
+    val drawOverlays: Boolean,
     val ignoreBatteryOptimization: Boolean,
     val sendSms: Boolean,
     val gpsHardwareEnabled: Boolean
@@ -33,6 +35,7 @@ data class PermissionHealth(
             if (!notifications) add("Notifiche")
             if (!dndPolicyAccess) add("Non Disturbare")
             if (!fullScreenIntent) add("Full-Screen")
+            if (!drawOverlays) add("Sovrapposizione")
             if (!ignoreBatteryOptimization) add("Batteria")
             if (!sendSms) add("SMS")
         }
@@ -82,6 +85,7 @@ object PermissionHealthChecker {
             notifications = notif,
             dndPolicyAccess = nm?.isNotificationPolicyAccessGranted == true,
             fullScreenIntent = fsi,
+            drawOverlays = Settings.canDrawOverlays(context),
             ignoreBatteryOptimization = pm?.isIgnoringBatteryOptimizations(context.packageName) == true,
             sendSms = hasPerm(context, Manifest.permission.SEND_SMS),
             gpsHardwareEnabled = gpsEnabled

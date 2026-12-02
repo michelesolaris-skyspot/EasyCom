@@ -8,7 +8,7 @@ import android.media.RingtoneManager
 
 object NotificationChannels {
     const val TRACKING_CHANNEL_ID = "tracking_service_channel"
-    const val SILENT_MONITOR_CHANNEL_ID = "silent_monitor_channel_v2"
+    const val SILENT_MONITOR_CHANNEL_ID = "silent_monitor_channel_v3"
     const val WAKE_ALARM_CHANNEL_ID = "wake_alarm_channel"
     const val SOS_EMERGENCY_CHANNEL_ID = "sos_emergency_channel"
     const val ALERTS_CHANNEL_ID = "alerts_channel"
@@ -18,6 +18,7 @@ object NotificationChannels {
 
         // Rimuove il vecchio canale v1 che aveva IMPORTANCE_LOW (bloccava FullScreenIntent)
         runCatching { nm.deleteNotificationChannel("silent_monitor_channel") }
+        runCatching { nm.deleteNotificationChannel("silent_monitor_channel_v2") }
 
         val tracking = NotificationChannel(
             TRACKING_CHANNEL_ID,

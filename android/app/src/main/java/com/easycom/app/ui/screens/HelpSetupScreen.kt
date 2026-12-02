@@ -117,6 +117,7 @@ fun HelpSetupScreen(
                     PermissionRow("Notifiche", health.notifications)
                     PermissionRow("Accesso Non Disturbare (Risveglio)", health.dndPolicyAccess)
                     PermissionRow("Schermo intero sopra blocco (FullScreen)", health.fullScreenIntent)
+                    PermissionRow("Mostra sopra altre app (Overlay screen-off)", health.drawOverlays)
                     PermissionRow("Esclusione risparmio batteria Android", health.ignoreBatteryOptimization)
                     PermissionRow("Invio SMS (Fallback offline)", health.sendSms)
 
@@ -171,6 +172,13 @@ fun HelpSetupScreen(
                         ) {
                             Text("Full-Screen")
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = { HyperOsIntentHelper.openOverlaySettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Mostra sopra altre app (Sovrapposizione)")
                     }
 
                     OutlinedButton(

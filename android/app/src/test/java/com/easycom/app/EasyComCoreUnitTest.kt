@@ -75,11 +75,12 @@ class EasyComCoreUnitTest {
             notifications = true,
             dndPolicyAccess = true,
             fullScreenIntent = false,
+            drawOverlays = false,
             ignoreBatteryOptimization = true,
             sendSms = true,
             gpsHardwareEnabled = true
         )
         assertFalse(health.allCriticalForSlaveGranted)
-        assertEquals(listOf("Microfono", "Full-Screen"), health.missingCriticalSlaveLabels)
+        assertEquals(listOf("Microfono", "Full-Screen", "Sovrapposizione"), health.missingCriticalSlaveLabels)
     }
 }

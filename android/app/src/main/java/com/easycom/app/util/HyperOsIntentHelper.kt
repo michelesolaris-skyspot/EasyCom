@@ -56,6 +56,14 @@ object HyperOsIntentHelper {
         startWithAppInfoFallback(context, intent)
     }
 
+    fun openOverlaySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startWithAppInfoFallback(context, intent)
+    }
+
     fun openDndAccessSettings(context: Context) {
         val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

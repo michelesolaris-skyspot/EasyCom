@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.easycom.app.EasyComApp
@@ -72,8 +73,15 @@ object SilentMonitorCoordinator {
 
         val pm = context.getSystemService(PowerManager::class.java)
         val isScreenOn = pm?.isInteractive ?: false
+        val canOverlay = Settings.canDrawOverlays(context)
 
-        if (isScreenOn) {
+        // Mantieni sveglia la CPU per 8s affinché BridgeActivity/FGS possano completare l'avvio a schermo spento
+        runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EasyCom:MonitorWake")
+                ?.acquire(8_000L)
+        }
+
+        if (canOverlay || isScreenOn) {
             val startedDirectly = SilentMonitorService.start(
                 context = context,
                 familyId = familyId,

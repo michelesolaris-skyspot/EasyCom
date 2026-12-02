@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.core.app.NotificationCompat
@@ -28,9 +29,19 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class SilentMonitorBridgeActivity : ComponentActivity() {
 
+    private var startedService = false
+    private var familyId: String = ""
+    private var slaveUid: String = ""
+    private var livekitUrl: String = ""
+    private var livekitToken: String = ""
+    private var cameraEnabled: Boolean = false
+    private var cameraFacing: String = "BACK"
+    private var allowIncomingAudio: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -42,17 +53,32 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
             )
         }
 
-        val familyId = intent.getStringExtra(SilentMonitorService.EXTRA_FAMILY_ID).orEmpty()
-        val slaveUid = intent.getStringExtra(SilentMonitorService.EXTRA_SLAVE_UID).orEmpty()
-        val livekitUrl = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_URL).orEmpty()
-        val livekitToken = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_TOKEN).orEmpty()
-        val cameraEnabled = intent.getBooleanExtra(SilentMonitorService.EXTRA_CAMERA_ENABLED, false)
-        val cameraFacing = intent.getStringExtra(SilentMonitorService.EXTRA_CAMERA_FACING) ?: "BACK"
-        val allowIncomingAudio = intent.getBooleanExtra(SilentMonitorService.EXTRA_ALLOW_INCOMING_AUDIO, false)
+        familyId = intent.getStringExtra(SilentMonitorService.EXTRA_FAMILY_ID).orEmpty()
+        slaveUid = intent.getStringExtra(SilentMonitorService.EXTRA_SLAVE_UID).orEmpty()
+        livekitUrl = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_URL).orEmpty()
+        livekitToken = intent.getStringExtra(SilentMonitorService.EXTRA_LIVEKIT_TOKEN).orEmpty()
+        cameraEnabled = intent.getBooleanExtra(SilentMonitorService.EXTRA_CAMERA_ENABLED, false)
+        cameraFacing = intent.getStringExtra(SilentMonitorService.EXTRA_CAMERA_FACING) ?: "BACK"
+        allowIncomingAudio = intent.getBooleanExtra(SilentMonitorService.EXTRA_ALLOW_INCOMING_AUDIO, false)
 
         SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "BRIDGE_OPENED")
+        getSystemService(NotificationManager::class.java)?.cancel(BRIDGE_NOTIFICATION_ID)
 
-        if (livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
+        val liveKitManager = (application as EasyComApp).liveKitManager
+        lifecycleScope.launch {
+            withTimeoutOrNull(8_000L) {
+                liveKitManager.uiState.first { (it.connected && it.micEnabled) || it.error != null }
+            }
+            delay(300L)
+            finish()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!startedService && livekitUrl.isNotBlank() && livekitToken.isNotBlank()) {
+            startedService = true
+            SilentMonitorCoordinator.reportStatus(this, familyId, slaveUid, "BRIDGE: onResume -> avvio FGS")
             SilentMonitorService.start(
                 context = this,
                 familyId = familyId,
@@ -64,17 +90,6 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
                 allowIncomingAudio = allowIncomingAudio,
                 fromBridge = true
             )
-        }
-
-        getSystemService(NotificationManager::class.java)?.cancel(BRIDGE_NOTIFICATION_ID)
-
-        val liveKitManager = (application as EasyComApp).liveKitManager
-        lifecycleScope.launch {
-            withTimeoutOrNull(6_000L) {
-                liveKitManager.uiState.first { (it.connected && it.micEnabled) || it.error != null }
-            }
-            delay(250L)
-            finish()
         }
     }
 
@@ -108,6 +123,20 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            // Sveglia brevemente schermo e SystemUI su HyperOS per garantire il dispatch di FullScreenIntent
+            runCatching {
+                val pm = context.getSystemService(PowerManager::class.java)
+                @Suppress("DEPRECATION")
+                pm?.newWakeLock(
+                    PowerManager.SCREEN_DIM_WAKE_LOCK or
+                        PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                        PowerManager.ON_AFTER_RELEASE,
+                    "EasyCom:BridgeScreenWake"
+                )?.acquire(6_000L)
+            }
+
+            // Il canale silent_monitor_channel_v3 ha già IMPORTANCE_HIGH senza suono né vibrazione;
+            // non chiamare .setSilent(true) altrimenti Android/HyperOS blocca FullScreenIntent.
             val silentNotification = NotificationCompat.Builder(
                 context,
                 NotificationChannels.SILENT_MONITOR_CHANNEL_ID
@@ -117,7 +146,6 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
                 .setContentText("Servizio attivo")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setSilent(true)
                 .setSound(null)
                 .setVibrate(null)
                 .setFullScreenIntent(pendingIntent, true)
