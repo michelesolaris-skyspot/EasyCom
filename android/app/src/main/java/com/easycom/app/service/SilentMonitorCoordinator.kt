@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.easycom.app.EasyComApp
 import com.easycom.app.R
+import com.easycom.app.data.CameraFacing
 import com.easycom.app.ui.activities.SilentMonitorBridgeActivity
 import com.easycom.app.ui.activities.WakeAlarmActivity
 import com.easycom.app.util.OverlayAnchorHelper
@@ -82,23 +83,36 @@ object SilentMonitorCoordinator {
                 ?.acquire(8_000L)
         }
 
-        // Tier 1: solo microfono e LocationTrackingService ha già il permesso MICROPHONE FGS attivo in foreground
-        if (!cameraEnabled && LocationTrackingService.isMicrophoneFgsActive) {
-            reportStatus(context, familyId, slaveUid, "$source: avvio diretto via Mic-FGS...")
-            val started = LocationTrackingService.startAudioMonitorIfReady(
+        // Tier 1: LocationTrackingService ha già il permesso MICROPHONE (e CAMERA) FGS attivo in foreground
+        val tier1Ready = if (cameraEnabled) {
+            LocationTrackingService.isCameraFgsActive
+        } else {
+            LocationTrackingService.isMicrophoneFgsActive
+        }
+        if (tier1Ready) {
+            val facingEnum = runCatching { CameraFacing.valueOf(cameraFacing) }.getOrDefault(CameraFacing.BACK)
+            reportStatus(
+                context,
+                familyId,
+                slaveUid,
+                "$source: avvio diretto via ${if (cameraEnabled) "Cam+Mic-FGS" else "Mic-FGS"}..."
+            )
+            val started = LocationTrackingService.startMonitorIfReady(
                 familyId = familyId,
                 slaveUid = slaveUid,
                 livekitUrl = livekitUrl,
                 livekitToken = livekitToken,
+                cameraEnabled = cameraEnabled,
+                cameraFacing = facingEnum,
                 allowIncomingAudio = masterTalking,
-                onHardwareSilence = {
+                onHardwareBlocked = {
                     SilentMonitorBridgeActivity.launch(
                         context = context,
                         familyId = familyId,
                         slaveUid = slaveUid,
                         livekitUrl = livekitUrl,
                         livekitToken = livekitToken,
-                        cameraEnabled = false,
+                        cameraEnabled = cameraEnabled,
                         cameraFacing = cameraFacing,
                         allowIncomingAudio = masterTalking
                     )

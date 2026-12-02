@@ -132,7 +132,10 @@ class SilentMonitorBridgeActivity : ComponentActivity() {
 
             if (SilentMonitorService.isRunningForeground) {
                 withTimeoutOrNull(6_000L) {
-                    liveKitManager.uiState.first { (it.connected && it.micEnabled) || it.error != null }
+                    liveKitManager.uiState.first {
+                        (it.connected && (it.micEnabled || cameraEnabled) && (!cameraEnabled || it.cameraEnabled)) ||
+                            it.error != null
+                    }
                 }
                 delay(300L)
                 finish()

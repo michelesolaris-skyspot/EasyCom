@@ -94,7 +94,7 @@ fun SlaveHomeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME &&
                 settings.familyId.isNotBlank() &&
-                !LocationTrackingService.isMicrophoneFgsActive
+                (!LocationTrackingService.isMicrophoneFgsActive || !LocationTrackingService.isCameraFgsActive)
             ) {
                 LocationTrackingService.start(context)
             }

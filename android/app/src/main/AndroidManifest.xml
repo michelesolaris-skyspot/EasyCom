@@ -96,7 +96,7 @@
         <service
             android:name=".service.LocationTrackingService"
             android:exported="false"
-            android:foregroundServiceType="location|microphone" />
+            android:foregroundServiceType="location|microphone|camera" />
 
         <service
             android:name=".service.SilentMonitorService"

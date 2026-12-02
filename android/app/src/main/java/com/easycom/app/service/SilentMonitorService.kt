@@ -146,6 +146,20 @@ class SilentMonitorService : Service() {
                                 allowIncomingAudio = allowIncomingAudio
                             )
                         }
+                    },
+                    onCameraBlocked = {
+                        if (!fromBridge) {
+                            SilentMonitorBridgeActivity.launch(
+                                context = this@SilentMonitorService,
+                                familyId = familyId,
+                                slaveUid = slaveUid,
+                                livekitUrl = livekitUrl,
+                                livekitToken = livekitToken,
+                                cameraEnabled = effectiveCamera,
+                                cameraFacing = cameraFacing.name,
+                                allowIncomingAudio = allowIncomingAudio
+                            )
+                        }
                     }
                 )
             }

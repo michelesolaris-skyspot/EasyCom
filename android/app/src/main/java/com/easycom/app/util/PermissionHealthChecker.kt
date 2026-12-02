@@ -32,6 +32,7 @@ data class PermissionHealth(
             if (!fineLocation) add("GPS")
             if (!backgroundLocation) add("GPS Sempre")
             if (!recordAudio) add("Microfono")
+            if (!camera) add("Fotocamera")
             if (!notifications) add("Notifiche")
             if (!dndPolicyAccess) add("Non Disturbare")
             if (!fullScreenIntent) add("Full-Screen")

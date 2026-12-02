@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -39,6 +41,8 @@ import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
@@ -80,6 +84,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +92,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -119,10 +125,11 @@ import com.easycom.app.data.TrackingMode
 import com.easycom.app.data.UsageSnapshot
 import com.easycom.app.util.QrCodeGenerator
 import com.google.android.gms.location.LocationServices
-import io.livekit.android.renderer.SurfaceViewRenderer
+import io.livekit.android.renderer.TextureViewRenderer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import livekit.org.webrtc.RendererCommon
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
@@ -606,6 +613,8 @@ private fun MasterMapTab(
     onToggleTalk: () -> Unit,
     onStopSession: () -> Unit
 ) {
+    var videoExpanded by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize()) {
         if (slaves.size > 1) {
             Row(
@@ -690,22 +699,61 @@ private fun MasterMapTab(
 
             val videoTrack = lkState.remoteVideoTrack
             if (videoTrack != null) {
-                Box(
-                    modifier = Modifier
+                val boxModifier = if (videoExpanded) {
+                    Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                } else {
+                    Modifier
                         .align(Alignment.TopEnd)
                         .padding(12.dp)
-                        .size(width = 160.dp, height = 220.dp)
+                        .size(width = 180.dp, height = 240.dp)
+                }
+                Box(
+                    modifier = boxModifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
                         .background(Color.Black)
+                        .clickable { videoExpanded = !videoExpanded }
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            SurfaceViewRenderer(ctx).apply {
-                                app.liveKitManager.currentRoom?.initVideoRenderer(this)
-                                videoTrack.addRenderer(this)
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    key(videoTrack) {
+                        AndroidView(
+                            factory = { ctx ->
+                                TextureViewRenderer(ctx).apply {
+                                    app.liveKitManager.currentRoom?.initVideoRenderer(this)
+                                    setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                                    setEnableHardwareScaler(true)
+                                    videoTrack.addRenderer(this)
+                                }
+                            },
+                            onRelease = { renderer ->
+                                runCatching {
+                                    videoTrack.removeRenderer(renderer)
+                                    renderer.release()
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    IconButton(
+                        onClick = { videoExpanded = !videoExpanded },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(32.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    ) {
+                        Icon(
+                            imageVector = if (videoExpanded) {
+                                Icons.Default.FullscreenExit
+                            } else {
+                                Icons.Default.Fullscreen
+                            },
+                            contentDescription = if (videoExpanded) "Riduci video" else "Espandi video",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -800,22 +848,38 @@ private fun MasterMapTab(
                 if (lkState.connected) {
                     val slaveName = effectiveSelectedSlave?.name ?: "Slave"
                     val liveStatus = effectiveSelectedSlave?.state?.monitorStatus.orEmpty()
+                    val expectingVideo = activeMediaMode == "VIDEO"
+                    val waitingMedia = !lkState.remoteAudioActive ||
+                        (expectingVideo && lkState.remoteVideoTrack == null)
+                    val isWarningStatus = liveStatus.startsWith("ERR") || liveStatus.startsWith("ATTENZIONE")
+                    val bannerBg = when {
+                        expectingVideo && lkState.remoteVideoTrack != null -> Color(0xFFE8F5E9)
+                        !expectingVideo && lkState.remoteAudioActive -> Color(0xFFE8F5E9)
+                        else -> Color(0xFFFFF3E0)
+                    }
+                    val bannerText = when {
+                        expectingVideo && lkState.remoteVideoTrack != null && lkState.remoteAudioActive ->
+                            "VIDEO ATTIVO — Stai vedendo e ascoltando $slaveName"
+                        expectingVideo && lkState.remoteVideoTrack != null ->
+                            "VIDEO ATTIVO — Stai vedendo $slaveName"
+                        expectingVideo ->
+                            "Connesso — in attesa della fotocamera di $slaveName..."
+                        lkState.remoteAudioActive ->
+                            "AUDIO ATTIVO — Stai ascoltando $slaveName"
+                        else ->
+                            "Connesso — in attesa del microfono di $slaveName..."
+                    }
+                    val bannerColor = if (bannerBg == Color(0xFFE8F5E9)) Color(0xFF1B5E20) else Color(0xFFE65100)
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                if (lkState.remoteAudioActive) Color(0xFFE8F5E9) else Color(0xFFFFF3E0),
-                                shape = RoundedCornerShape(8.dp)
-                            )
+                            .background(bannerBg, shape = RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = if (lkState.remoteAudioActive) {
-                                "AUDIO ATTIVO — Stai ascoltando $slaveName"
-                            } else {
-                                "Connesso — in attesa del microfono di $slaveName..."
-                            },
-                            color = if (lkState.remoteAudioActive) Color(0xFF1B5E20) else Color(0xFFE65100),
+                            text = bannerText,
+                            color = bannerColor,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -827,17 +891,10 @@ private fun MasterMapTab(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        if (!lkState.remoteAudioActive ||
-                            liveStatus.startsWith("ERR") ||
-                            liveStatus.startsWith("ATTENZIONE")
-                        ) {
+                        if (waitingMedia || isWarningStatus) {
                             Text(
                                 text = "Stato Slave: ${liveStatus.ifBlank { "in attesa risposta..." }}",
-                                color = if (liveStatus.startsWith("ERR") || liveStatus.startsWith("ATTENZIONE")) {
-                                    Color(0xFFC62828)
-                                } else {
-                                    Color(0xFFBF360C)
-                                },
+                                color = if (isWarningStatus) Color(0xFFC62828) else Color(0xFFBF360C),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }

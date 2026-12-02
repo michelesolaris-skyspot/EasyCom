@@ -337,6 +337,14 @@ fun HelpSetupScreen(
                                             "Modalità Bridge"
                                         }
                                     )
+                                    append("\nFotocamera Screen-Off (Cam-FGS): ")
+                                    append(
+                                        if (LocationTrackingService.isCameraFgsActive) {
+                                            "PRONTA (attiva)"
+                                        } else {
+                                            "Modalità Bridge"
+                                        }
+                                    )
                                     append("\nConnessione Firebase/FCM: ")
                                     append(if (fcmOk) "OK" else "Errore rete o google-services.json")
                                 }

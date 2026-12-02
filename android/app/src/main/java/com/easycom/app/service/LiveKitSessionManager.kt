@@ -26,6 +26,7 @@ import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteAudioTrack
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import livekit.org.webrtc.VideoFrame
+import livekit.org.webrtc.VideoSink
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -139,7 +142,8 @@ class LiveKitSessionManager(
         cameraFacing: CameraFacing,
         allowIncomingAudio: Boolean,
         owner: SessionOwner = SessionOwner.SILENT_SERVICE,
-        onHardwareSilence: (() -> Unit)? = null
+        onHardwareSilence: (() -> Unit)? = null,
+        onCameraBlocked: (() -> Unit)? = null
     ) {
         disconnect()
         currentOwner = owner
@@ -148,11 +152,23 @@ class LiveKitSessionManager(
         slaveSilentIncomingMute = !allowIncomingAudio
 
         acquireSessionLocks()
-        runCatching {
-            val am = context.getSystemService(AudioManager::class.java)
-            am?.isMicrophoneMute = false
+        val audioManager = context.getSystemService(AudioManager::class.java)
+        val inCall = runCatching {
+            val mode = audioManager?.mode ?: AudioManager.MODE_NORMAL
+            mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+        }.getOrDefault(false)
+
+        if (!inCall) {
+            runCatching { audioManager?.isMicrophoneMute = false }
+            applySlaveAudioRouting(allowIncomingAudio)
+        } else if (enableCamera) {
+            SilentMonitorCoordinator.reportStatus(
+                context,
+                familyId,
+                slaveUid,
+                "Slave in chiamata — avvio Video..."
+            )
         }
-        applySlaveAudioRouting(allowIncomingAudio)
 
         val nonZeroSeen = AtomicBoolean(false)
         val silenceEscalated = AtomicBoolean(false)
@@ -230,14 +246,21 @@ class LiveKitSessionManager(
                                 if (consecutiveZeroFrames.incrementAndGet() >= 350 &&
                                     silenceEscalated.compareAndSet(false, true)
                                 ) {
+                                    val statusText = if (inCall) {
+                                        "ATTENZIONE: Slave in chiamata — microfono occupato dal sistema"
+                                    } else {
+                                        "ATTENZIONE: audio 0 dB dal sistema, provo Bridge..."
+                                    }
                                     SilentMonitorCoordinator.reportStatus(
                                         context,
                                         familyId,
                                         slaveUid,
-                                        "ATTENZIONE: audio 0 dB dal sistema, provo Bridge..."
+                                        statusText
                                     )
-                                    scope.launch {
-                                        onHardwareSilence?.invoke()
+                                    if (!inCall) {
+                                        scope.launch {
+                                            onHardwareSilence?.invoke()
+                                        }
                                     }
                                 }
                             }
@@ -247,6 +270,11 @@ class LiveKitSessionManager(
             )
         )
 
+        val desiredPos = if (cameraFacing == CameraFacing.FRONT) {
+            CameraPosition.FRONT
+        } else {
+            CameraPosition.BACK
+        }
         val roomOptions = RoomOptions(
             audioTrackCaptureDefaults = LocalAudioTrackOptions(
                 noiseSuppression = false,
@@ -254,6 +282,10 @@ class LiveKitSessionManager(
                 autoGainControl = true,
                 highPassFilter = false,
                 typingNoiseDetection = false
+            ),
+            videoTrackCaptureDefaults = LocalVideoTrackOptions(
+                position = desiredPos,
+                captureParams = VideoPreset169.H540.capture
             )
         )
 
@@ -283,42 +315,96 @@ class LiveKitSessionManager(
 
         runCatching {
             newRoom.connect(url, token)
-            newRoom.localParticipant.setMicrophoneEnabled(true)
-            if (newRoom.localParticipant.audioTrackPublications.isEmpty()) {
-                delay(300L)
+
+            // Pubblicazione Audio indipendente (non blocca la fotocamera se il microfono è occupato in chiamata)
+            runCatching {
                 newRoom.localParticipant.setMicrophoneEnabled(true)
+                if (newRoom.localParticipant.audioTrackPublications.isEmpty()) {
+                    delay(300L)
+                    newRoom.localParticipant.setMicrophoneEnabled(true)
+                }
             }
-            if (newRoom.localParticipant.audioTrackPublications.isEmpty()) {
-                SilentMonitorCoordinator.reportStatus(
-                    context,
-                    familyId,
-                    slaveUid,
+            val micOk = newRoom.localParticipant.audioTrackPublications.isNotEmpty()
+            if (!micOk && !enableCamera) {
+                val msg = if (inCall) {
+                    "ATTENZIONE: Slave in chiamata — microfono occupato dal sistema"
+                } else {
                     "ERR: traccia microfono non pubblicata"
-                )
-                _uiState.value = _uiState.value.copy(error = "Traccia microfono non pubblicata")
+                }
+                SilentMonitorCoordinator.reportStatus(context, familyId, slaveUid, msg)
+                _uiState.value = _uiState.value.copy(error = msg)
                 return@runCatching
             }
 
+            var cameraOk = false
             if (enableCamera) {
-                val pos = if (cameraFacing == CameraFacing.FRONT) {
-                    CameraPosition.FRONT
-                } else {
-                    CameraPosition.BACK
+                runCatching {
+                    newRoom.localParticipant.setCameraEnabled(true)
+                    if (newRoom.localParticipant.videoTrackPublications.isEmpty()) {
+                        delay(350L)
+                        newRoom.localParticipant.setCameraEnabled(true)
+                    }
+                    val localVideo = newRoom.localParticipant
+                        .getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
+                    if (localVideo == null) {
+                        SilentMonitorCoordinator.reportStatus(
+                            context,
+                            familyId,
+                            slaveUid,
+                            "ERR Camera: traccia video non pubblicata"
+                        )
+                        onCameraBlocked?.invoke()
+                    } else {
+                        cameraOk = true
+                        val firstFrameSeen = AtomicBoolean(false)
+                        val probeSink = object : VideoSink {
+                            override fun onFrame(frame: VideoFrame?) {
+                                if (frame != null && firstFrameSeen.compareAndSet(false, true)) {
+                                    runCatching { localVideo.removeRenderer(this) }
+                                    SilentMonitorCoordinator.reportStatus(
+                                        context,
+                                        familyId,
+                                        slaveUid,
+                                        "VIDEO_LIVE_OK (fotocamera attiva)"
+                                    )
+                                }
+                            }
+                        }
+                        localVideo.addRenderer(probeSink)
+                        scope.launch {
+                            delay(4_000L)
+                            if (room === newRoom && !firstFrameSeen.get()) {
+                                runCatching { localVideo.removeRenderer(probeSink) }
+                                SilentMonitorCoordinator.reportStatus(
+                                    context,
+                                    familyId,
+                                    slaveUid,
+                                    "ATTENZIONE: camera 0 frame a schermo spento, provo Bridge..."
+                                )
+                                onCameraBlocked?.invoke()
+                            }
+                        }
+                    }
+                }.onFailure { camErr ->
+                    val errMsg = camErr.localizedMessage?.take(65) ?: "errore apertura Camera2"
+                    SilentMonitorCoordinator.reportStatus(
+                        context,
+                        familyId,
+                        slaveUid,
+                        "ERR Camera: $errMsg"
+                    )
+                    onCameraBlocked?.invoke()
                 }
-                newRoom.localParticipant.setCameraEnabled(true)
-                val videoTrack = newRoom.localParticipant
-                    .getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack
-                videoTrack?.restartTrack(LocalVideoTrackOptions(position = pos))
             }
 
             _uiState.value = LiveKitUiState(
                 connected = true,
                 roomId = newRoom.name.orEmpty(),
-                micEnabled = true,
-                cameraEnabled = enableCamera,
+                micEnabled = micOk,
+                cameraEnabled = cameraOk,
                 speakerOn = allowIncomingAudio
             )
-            if (!nonZeroSeen.get()) {
+            if (micOk && !enableCamera && !nonZeroSeen.get()) {
                 SilentMonitorCoordinator.reportStatus(
                     context,
                     familyId,
@@ -405,6 +491,7 @@ class LiveKitSessionManager(
         )
         val newRoom = LiveKit.create(
             appContext = context.applicationContext,
+            options = RoomOptions(adaptiveStream = false, dynacast = true),
             overrides = overrides
         )
         room = newRoom

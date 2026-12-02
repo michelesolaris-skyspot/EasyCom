@@ -82,34 +82,65 @@ class LocationTrackingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!hasLocationPermission(this)) {
             isMicrophoneFgsActive = false
+            isCameraFgsActive = false
             stopSelf()
             return START_NOT_STICKY
         }
 
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasMicPermission(this)) {
-            val micStarted = try {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                )
-                true
-            } catch (_: Exception) {
-                false
-            }
-            isMicrophoneFgsActive = micStarted
-            if (!micStarted) {
+        val hasMic = hasMicPermission(this)
+        val hasCam = hasCameraPermission(this)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val camMicStarted = if (hasMic && hasCam) {
                 try {
                     startForeground(
                         NOTIFICATION_ID,
                         notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                     )
+                    true
                 } catch (_: Exception) {
-                    stopSelf()
-                    return START_NOT_STICKY
+                    false
+                }
+            } else {
+                false
+            }
+
+            if (camMicStarted) {
+                isMicrophoneFgsActive = true
+                isCameraFgsActive = true
+            } else {
+                isCameraFgsActive = false
+                val micStarted = if (hasMic) {
+                    try {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
+                                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                        )
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                isMicrophoneFgsActive = micStarted
+                if (!micStarted) {
+                    try {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                        )
+                    } catch (_: Exception) {
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
                 }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -119,15 +150,18 @@ class LocationTrackingService : Service() {
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
                 )
-                isMicrophoneFgsActive = Build.VERSION.SDK_INT < Build.VERSION_CODES.R && hasMicPermission(this)
+                isMicrophoneFgsActive = hasMic
+                isCameraFgsActive = hasCam
             } catch (_: Exception) {
                 isMicrophoneFgsActive = false
+                isCameraFgsActive = false
                 stopSelf()
                 return START_NOT_STICKY
             }
         } else {
             startForeground(NOTIFICATION_ID, notification)
-            isMicrophoneFgsActive = hasMicPermission(this)
+            isMicrophoneFgsActive = hasMic
+            isCameraFgsActive = hasCam
         }
 
         startObservingAndTracking()
@@ -436,6 +470,7 @@ class LocationTrackingService : Service() {
     override fun onDestroy() {
         stopAudioMonitor()
         isMicrophoneFgsActive = false
+        isCameraFgsActive = false
         activeInstance = null
         runCatching { fusedClient.removeLocationUpdates(locationCallback) }
         scope.cancel()
@@ -452,6 +487,10 @@ class LocationTrackingService : Service() {
             private set
 
         @Volatile
+        var isCameraFgsActive: Boolean = false
+            private set
+
+        @Volatile
         private var activeInstance: LocationTrackingService? = null
 
         fun hasMicPermission(context: Context): Boolean {
@@ -461,16 +500,26 @@ class LocationTrackingService : Service() {
             ) == PackageManager.PERMISSION_GRANTED
         }
 
-        fun startAudioMonitorIfReady(
+        fun hasCameraPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun startMonitorIfReady(
             familyId: String,
             slaveUid: String,
             livekitUrl: String,
             livekitToken: String,
+            cameraEnabled: Boolean,
+            cameraFacing: CameraFacing,
             allowIncomingAudio: Boolean,
-            onHardwareSilence: () -> Unit
+            onHardwareBlocked: () -> Unit
         ): Boolean {
             val service = activeInstance ?: return false
             if (!isMicrophoneFgsActive) return false
+            if (cameraEnabled && !isCameraFgsActive) return false
             val app = service.application as EasyComApp
             service.scope.launch {
                 app.liveKitManager.connectSlaveMonitor(
@@ -478,11 +527,12 @@ class LocationTrackingService : Service() {
                     slaveUid = slaveUid,
                     url = livekitUrl,
                     token = livekitToken,
-                    enableCamera = false,
-                    cameraFacing = CameraFacing.BACK,
+                    enableCamera = cameraEnabled,
+                    cameraFacing = cameraFacing,
                     allowIncomingAudio = allowIncomingAudio,
                     owner = LiveKitSessionManager.SessionOwner.LOCATION_SERVICE,
-                    onHardwareSilence = onHardwareSilence
+                    onHardwareSilence = onHardwareBlocked,
+                    onCameraBlocked = onHardwareBlocked
                 )
             }
             return true

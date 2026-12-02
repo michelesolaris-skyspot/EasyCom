@@ -82,5 +82,8 @@ class EasyComCoreUnitTest {
         )
         assertFalse(health.allCriticalForSlaveGranted)
         assertEquals(listOf("Microfono", "Full-Screen", "Sovrapposizione"), health.missingCriticalSlaveLabels)
+
+        val missingCam = health.copy(camera = false)
+        assertTrue(missingCam.missingCriticalSlaveLabels.contains("Fotocamera"))
     }
 }
